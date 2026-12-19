@@ -3,7 +3,11 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#ffffff" />
 <title>MachineCraft Space Station Builder</title>
+<link rel="icon" type="image/png" sizes="192x192" href="./android-chrome-192x192.png" />
+<link rel="apple-touch-icon" sizes="192x192" href="./android-chrome-192x192.png" />
+<link rel="icon" type="image/png" sizes="512x512" href="./android-chrome-512x512.png" />
 <style>
   :root {
     --bg: #0f172a;
@@ -343,6 +347,11 @@ const WALL_T         = 3;
 const PLATE_T        = 1;
 const TUBE_SIDES     = 14;
 
+const WINDOW_GLASS_T = 2;
+const END_CAP_T      = WALL_T + 1;
+const WINDOW_RINGS   = 2;
+const END_CAP_RINGS  = 3;
+
 const CONNECTOR_SIZE = 48;
 const CONNECTOR_R    = CONNECTOR_SIZE * 0.5;
 const WALKWAY_CROSS  = 30;
@@ -670,26 +679,82 @@ function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, rol
   return entries;
 }
 
-function buildRoundGlassDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, glassCol, rows = 7) {
+function buildConcentricDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, col, opts = {}) {
+  const {
+    role = "glass",
+    ringAxis = "z",
+    depth = WINDOW_GLASS_T,
+    rings = WINDOW_RINGS,
+    centerCubeSize = 3,
+    ringOverlap = 0.0
+  } = opts;
+
   const entries = [];
   const planeM = RotationMath.mat3FromEuler(yaw, pitch, roll);
   const discAng = RotationMath.eulerFromMat3(planeM);
-  const stepY = (radius * 2) / rows;
-  const barH = intSize(stepY + 1.4);
+  const safeRings = Math.max(1, Math.min(8, Math.round(rings)));
+  const stepDeg = 360 / TUBE_SIDES;
 
-  for (let i = 0; i <= rows; i++) {
-    const yOff = -radius + i * stepY;
-    const halfChord = Math.sqrt(Math.max(0, radius * radius - yOff * yOff));
-    const barW = intSize(halfChord * 2 + 1.4);
-    if (barW < 2) continue;
-    const [rx, ry, rz] = RotationMath.applyMat3(planeM, 0, yOff, 0);
-    entries.push(Object.freeze({
-      lx: round2(cx + rx), ly: round2(cy + ry), lz: round2(cz + rz),
-      ex: discAng.ex, ey: discAng.ey, ez: discAng.ez,
-      wX: barW, hY: barH, dZ: 2, col: glassCol, role: "glass", ringAxis: null
-    }));
+  for (let k = 0; k < safeRings; k++) {
+    const frac = (safeRings - k) / safeRings;
+    const rK = radius * frac;
+    if (rK < 2.2) break;
+
+    const chordW = intSize(2 * rK * Math.sin(deg2rad(stepDeg * 0.5)) + 0.6 + ringOverlap);
+    const segThick = intSize(Math.max(1, Math.min(WALL_T, rK * 0.28)));
+
+    for (let i = 0; i < TUBE_SIDES; i++) {
+      const ang = i * stepDeg;
+      const rad = deg2rad(ang);
+      const [rx, ry, rz] = RotationMath.applyMat3(planeM, Math.sin(rad) * rK, Math.cos(rad) * rK, 0);
+      const segM = RotationMath.multiplyMat3(planeM, RotationMath.mat3FromEuler(0, 0, -ang));
+      const angEuler = RotationMath.eulerFromMat3(segM);
+
+      entries.push(Object.freeze({
+        lx: round2(cx + rx),
+        ly: round2(cy + ry),
+        lz: round2(cz + rz),
+        ex: angEuler.ex,
+        ey: angEuler.ey,
+        ez: angEuler.ez,
+        wX: chordW,
+        hY: segThick,
+        dZ: intSize(depth),
+        col,
+        role,
+        ringAxis
+      }));
+    }
   }
+
+  const cSize = intSize(Math.max(1, Math.min(centerCubeSize, radius * 0.55)));
+  entries.push(Object.freeze({
+    lx: round2(cx),
+    ly: round2(cy),
+    lz: round2(cz),
+    ex: discAng.ex,
+    ey: discAng.ey,
+    ez: discAng.ez,
+    wX: cSize,
+    hY: cSize,
+    dZ: intSize(depth),
+    col,
+    role,
+    ringAxis: null
+  }));
+
   return entries;
+}
+
+function buildRoundGlassDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, glassCol, rings = WINDOW_RINGS, depth = WINDOW_GLASS_T) {
+  return buildConcentricDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, glassCol, {
+    role: "glass",
+    ringAxis: null,
+    depth,
+    rings,
+    centerCubeSize: Math.max(2, Math.round(radius * 0.35)),
+    ringOverlap: 0.0
+  });
 }
 
 function appendZSegments(entries, baseEntry, zStart, zEnd, cutouts) {
@@ -785,7 +850,7 @@ function buildPlainTubeEntries(radius, length, pal, opts = {}) {
     else if (rw.side === "ny") { wy = -rInt; pitch = 90; ringAxis = "y"; }
 
     entries.push(...buildCircularDoorEntries(wx, wy, wz, rw.radius, pitch, yaw, 0, pal.trim, "ring", ringAxis, WALL_T + 1));
-    entries.push(...buildRoundGlassDiscEntries(wx, wy, wz, Math.max(2, rw.radius - 0.6), pitch, yaw, 0, pal.glass, 7));
+    entries.push(...buildRoundGlassDiscEntries(wx, wy, wz, Math.max(2, rw.radius - 0.6), pitch, yaw, 0, pal.glass, WINDOW_RINGS, WINDOW_GLASS_T));
   }
 
   const holeR = Math.min(doorR, rInt * 0.76);
@@ -937,7 +1002,7 @@ function buildCupolaEntries(pal) {
     }));
   }
   entries.push(...buildCircularDoorEntries(0, 0, 11.2, 7.2, 0, 0, 0, pal.trim, "ring", "z", 2));
-  entries.push(...buildRoundGlassDiscEntries(0, 0, 11.2, 6.8, 0, 0, 0, pal.glass, 5));
+  entries.push(...buildRoundGlassDiscEntries(0, 0, 11.2, 6.8, 0, 0, 0, pal.glass, WINDOW_RINGS, WINDOW_GLASS_T));
   return entries;
 }
 
@@ -962,28 +1027,28 @@ let pal_ref_hull = 0, pal_ref_trim = 0;
 
 function buildSolidEndCapBp(capR) {
   const capEntries = [];
-  const coreW = intSize(capR * 1.56);
-  capEntries.push(Object.freeze({
-    lx: 0, ly: 0, lz: 0.5, ex: 0, ey: 0, ez: 0,
-    wX: coreW, hY: coreW, dZ: WALL_T + 1, col: pal_ref_hull, role: "end_cap", ringAxis: null
-  }));
-  const rows = 15;
-  const stepY = (capR * 2) / rows;
-  const barH = intSize(stepY + 3.0);
-  for (let i = 0; i <= rows; i++) {
-    const yOff = -capR + i * stepY;
-    const halfChord = Math.sqrt(Math.max(0, capR * capR - yOff * yOff));
-    const barW = intSize(halfChord * 2 + 3.0);
-    if (barW >= 2) {
-      capEntries.push(Object.freeze({
-        lx: 0, ly: round2(yOff), lz: 0.5, ex: 0, ey: 0, ez: 0,
-        wX: barW, hY: barH, dZ: WALL_T + 1, col: pal_ref_hull, role: "end_cap", ringAxis: null
-      }));
-    }
-  }
-  capEntries.push(...buildCircularDoorEntries(0, 0, 1.5, capR, 0, 0, 0, pal_ref_trim, "end_cap_ring", "z", WALL_T + 1));
+  const depth = END_CAP_T;
+
+  capEntries.push(
+    ...buildConcentricDiscEntries(0, 0, 0.5, capR, 0, 0, 0, pal_ref_hull, {
+      role: "end_cap",
+      ringAxis: null,
+      depth,
+      rings: END_CAP_RINGS,
+      centerCubeSize: Math.max(3, Math.round(capR * 0.45)),
+      ringOverlap: 0.0
+    })
+  );
+
+  capEntries.push(
+    ...buildCircularDoorEntries(0, 0, 1.5, capR, 0, 0, 0, pal_ref_trim, "end_cap_ring", "z", depth)
+  );
+
   return Object.freeze({
-    name: `solid_end_cap_${Math.round(capR)}`, length: WALL_T, crossSize: capR * 2, radius: capR,
+    name: `solid_end_cap_${Math.round(capR)}`,
+    length: WALL_T,
+    crossSize: capR * 2,
+    radius: capR,
     localBox: Object.freeze([-capR, capR, -capR, capR, -1.5, 3.0]),
     entries: Object.freeze(capEntries)
   });
