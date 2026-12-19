@@ -3,11 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#ffffff" />
 <title>MachineCraft Space Station Builder</title>
-<link rel="icon" type="image/png" sizes="192x192" href="./android-chrome-192x192.png" />
-<link rel="apple-touch-icon" sizes="192x192" href="./android-chrome-192x192.png" />
-<link rel="icon" type="image/png" sizes="512x512" href="./android-chrome-512x512.png" />
+<link rel="icon" type="image/x-icon" href="./favicon.ico" />
 <style>
   :root {
     --bg: #0f172a;
@@ -294,11 +291,17 @@
     </div>
   </div>
 
-  <div class="field">
-    <label for="seed">Seed (seed * iter generates new variant each Regenerate)</label>
-    <div class="field-row">
-      <input type="number" id="seed" step="1" value="42" />
-      <button type="button" class="secondary" id="rerollBtn">Reroll</button>
+  <div class="field-row">
+    <div class="field" style="flex:1;">
+      <label for="buildScale">Build Scale (positions + sizeI)</label>
+      <input type="number" id="buildScale" min="0.25" max="3.0" step="0.05" value="1.0" />
+    </div>
+    <div class="field" style="flex:1;">
+      <label for="seed">Seed</label>
+      <div class="field-row">
+        <input type="number" id="seed" step="1" value="42" />
+        <button type="button" class="secondary" id="rerollBtn">Reroll</button>
+      </div>
     </div>
   </div>
 
@@ -309,7 +312,7 @@
 
   <div class="field-row">
     <input type="checkbox" id="capUnused" checked />
-    <label for="capUnused" style="color:var(--text); cursor:pointer;">Stage 5: Seal all open ports with Solid End Caps</label>
+    <label for="capUnused" style="color:var(--text); cursor:pointer;">Stage 5: Seal all open ports with Glass End Caps</label>
   </div>
 
   <div class="field-row">
@@ -346,11 +349,7 @@ const FLOOR_Y        = 10.0;
 const WALL_T         = 3;
 const PLATE_T        = 1;
 const TUBE_SIDES     = 14;
-
-const WINDOW_GLASS_T = 2;
-const END_CAP_T      = WALL_T + 1;
-const WINDOW_RINGS   = 2;
-const END_CAP_RINGS  = 3;
+const LAYER_STEP     = 2.4;
 
 const CONNECTOR_SIZE = 48;
 const CONNECTOR_R    = CONNECTOR_SIZE * 0.5;
@@ -651,12 +650,12 @@ const RotationMath = {
 };
 
 // ============================================================================
-// STAGE 1: FROZEN BLUEPRINTS
+// STAGE 1: FROZEN BLUEPRINTS & CONCENTRIC LAYERED CIRCLES
 // ============================================================================
 function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, role = "ring", ringAxis = "z", depth = WALL_T) {
   const entries = [];
   const stepDeg = 360 / TUBE_SIDES;
-  const chordW = intSize(2 * radius * Math.sin(deg2rad(stepDeg * 0.5)) + 2.2);
+  const chordW = intSize(2 * radius * Math.sin(deg2rad(stepDeg * 0.5)) + 0.6);
   const planeM = RotationMath.mat3FromEuler(yaw, pitch, roll);
 
   for (let i = 0; i < TUBE_SIDES; i++) {
@@ -675,85 +674,40 @@ function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, rol
   return entries;
 }
 
-function buildConcentricDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, col, opts = {}) {
-  const {
-    role = "glass",
-    ringAxis = "z",
-    depth = WINDOW_GLASS_T,
-    rings = WINDOW_RINGS,
-    centerCubeSize = 3,
-    ringOverlap = 0.0,
-    normalOffset = 0.0
-  } = opts;
-
+function buildLayeredCircleEntries(cx, cy, cz, radius, pitch, yaw, roll, col, role = "glass", depth = 2, step = LAYER_STEP, minRadius = 0) {
   const entries = [];
   const planeM = RotationMath.mat3FromEuler(yaw, pitch, roll);
-  const discAng = RotationMath.eulerFromMat3(planeM);
-  const [nx, ny, nz] = RotationMath.applyMat3(planeM, 0, 0, normalOffset);
-  const safeRings = Math.max(1, Math.min(8, Math.round(rings)));
+  const planeAng = RotationMath.eulerFromMat3(planeM);
   const stepDeg = 360 / TUBE_SIDES;
+  const bandStep = Math.max(1.8, step);
+  const depthInt = intSize(depth);
 
-  for (let k = 0; k < safeRings; k++) {
-    const frac = (safeRings - k) / safeRings;
-    const rK = radius * frac;
-    if (rK < 2.2) break;
-
-    const chordW = intSize(2 * rK * Math.sin(deg2rad(stepDeg * 0.5)) + 0.6 + ringOverlap);
-    const segThick = intSize(Math.max(1, Math.min(WALL_T, rK * 0.28)));
-
+  for (let r = radius; r > Math.max(bandStep * 0.7, minRadius); r -= bandStep) {
+    const bandH = intSize(Math.min(bandStep + 0.35, r));
+    const chordW = intSize(2 * r * Math.sin(deg2rad(stepDeg * 0.5)) + 0.5);
     for (let i = 0; i < TUBE_SIDES; i++) {
       const ang = i * stepDeg;
       const rad = deg2rad(ang);
-      const [rx, ry, rz] = RotationMath.applyMat3(planeM, Math.sin(rad) * rK, Math.cos(rad) * rK, 0);
+      const [rx, ry, rz] = RotationMath.applyMat3(planeM, Math.sin(rad) * r, Math.cos(rad) * r, 0);
       const segM = RotationMath.multiplyMat3(planeM, RotationMath.mat3FromEuler(0, 0, -ang));
       const angEuler = RotationMath.eulerFromMat3(segM);
-
       entries.push(Object.freeze({
-        lx: round2(cx + rx + nx),
-        ly: round2(cy + ry + ny),
-        lz: round2(cz + rz + nz),
-        ex: angEuler.ex,
-        ey: angEuler.ey,
-        ez: angEuler.ez,
-        wX: chordW,
-        hY: segThick,
-        dZ: intSize(depth),
-        col,
-        role,
-        ringAxis
+        lx: round2(cx + rx), ly: round2(cy + ry), lz: round2(cz + rz),
+        ex: angEuler.ex, ey: angEuler.ey, ez: angEuler.ez,
+        wX: chordW, hY: bandH, dZ: depthInt, col, role, ringAxis: null
       }));
     }
   }
 
-  const cSize = intSize(Math.max(1, Math.min(centerCubeSize, radius * 0.55)));
-  entries.push(Object.freeze({
-    lx: round2(cx + nx),
-    ly: round2(cy + ny),
-    lz: round2(cz + nz),
-    ex: discAng.ex,
-    ey: discAng.ey,
-    ez: discAng.ez,
-    wX: cSize,
-    hY: cSize,
-    dZ: intSize(depth),
-    col,
-    role,
-    ringAxis: null
-  }));
-
+  if (minRadius <= 0) {
+    const centerSize = intSize(Math.max(2, Math.min(bandStep * 1.35, radius * 0.45)));
+    entries.push(Object.freeze({
+      lx: round2(cx), ly: round2(cy), lz: round2(cz),
+      ex: planeAng.ex, ey: planeAng.ey, ez: planeAng.ez,
+      wX: centerSize, hY: centerSize, dZ: depthInt, col, role, ringAxis: null
+    }));
+  }
   return entries;
-}
-
-function buildRoundGlassDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, glassCol, rings = WINDOW_RINGS, depth = WINDOW_GLASS_T, normalOffset = 0.8) {
-  return buildConcentricDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, glassCol, {
-    role: "glass",
-    ringAxis: null,
-    depth,
-    rings,
-    centerCubeSize: Math.max(2, Math.round(radius * 0.35)),
-    ringOverlap: 0.0,
-    normalOffset
-  });
 }
 
 function appendZSegments(entries, baseEntry, zStart, zEnd, cutouts) {
@@ -765,32 +719,86 @@ function appendZSegments(entries, baseEntry, zStart, zEnd, cutouts) {
   let cursor = zStart;
   for (const [c0, c1] of sorted) {
     if (c0 - cursor >= 1.5) {
-      const segLen = intSize(c0 - cursor + 0.8);
       entries.push(Object.freeze({
         ...baseEntry,
         lz: round2((cursor + c0) * 0.5),
-        dZ: segLen
+        dZ: intSize(c0 - cursor + 0.6)
       }));
     }
     cursor = Math.max(cursor, c1);
   }
   if (zEnd - cursor >= 1.5) {
-    const segLen = intSize(zEnd - cursor + 0.8);
     entries.push(Object.freeze({
       ...baseEntry,
       lz: round2((cursor + zEnd) * 0.5),
-      dZ: segLen
+      dZ: intSize(zEnd - cursor + 0.6)
     }));
   }
+}
+
+function buildConnectorStyleWindowEntries(cx, cy, cz, radius, pitch, yaw, pal, opts = {}) {
+  const {
+    includeGlass = true,
+    includeEmissiveLip = true,
+    ringDepth = WALL_T + 1,
+    glassDepth = 1
+  } = opts;
+
+  const entries = [];
+  const rOuter = Math.max(3, radius);
+  const rInner = Math.max(2, rOuter - 1.6);
+
+  // Match the 6-axis connector collar stack: outer hull sleeve -> trim bezel -> optional emissive lip
+  entries.push(...buildCircularDoorEntries(cx, cy, cz, rOuter + 0.6, pitch, yaw, 0, pal.hull, "hull", "z", ringDepth));
+  entries.push(...buildCircularDoorEntries(cx, cy, cz, rOuter, pitch, yaw, 0, pal.trim, "ring", "z", ringDepth));
+  if (includeEmissiveLip) {
+    entries.push(...buildCircularDoorEntries(cx, cy, cz, rInner, pitch, yaw, 0, pal.emissive, "emissive", "z", 2));
+  }
+
+  if (includeGlass) {
+    // Coplanar stepped glass rings (no solid backing cube behind the center)
+    const step = Math.max(2.0, LAYER_STEP);
+    const planeM = RotationMath.mat3FromEuler(yaw, pitch, 0);
+    const stepDeg = 360 / TUBE_SIDES;
+    const gDepth = intSize(glassDepth);
+
+    for (let r = Math.max(2.2, rInner - 1.2); r > step * 0.9; r -= step) {
+      const bandH = intSize(Math.min(step + 0.25, r));
+      const chordW = intSize(2 * r * Math.sin(deg2rad(stepDeg * 0.5)) + 0.4);
+      for (let i = 0; i < TUBE_SIDES; i++) {
+        const ang = i * stepDeg;
+        const rad = deg2rad(ang);
+        const [rx, ry, rz] = RotationMath.applyMat3(planeM, Math.sin(rad) * r, Math.cos(rad) * r, 0);
+        const segM = RotationMath.multiplyMat3(planeM, RotationMath.mat3FromEuler(0, 0, -ang));
+        const angEuler = RotationMath.eulerFromMat3(segM);
+        entries.push(Object.freeze({
+          lx: round2(cx + rx),
+          ly: round2(cy + ry),
+          lz: round2(cz + rz),
+          ex: angEuler.ex,
+          ey: angEuler.ey,
+          ez: angEuler.ez,
+          wX: chordW,
+          hY: bandH,
+          dZ: gDepth,
+          col: pal.glass,
+          role: "glass",
+          ringAxis: null
+        }));
+      }
+    }
+  }
+
+  return entries;
 }
 
 function buildPlainTubeEntries(radius, length, pal, opts = {}) {
   const { addEmissive = false, addTrimRibs = true, doorR = DOOR_RADIUS, roundWindows = [] } = opts;
   const entries = [];
   const rInt = intSize(radius);
-  const halfLen = length * 0.5 + 1.5;
+  const halfLen = length * 0.5 + 1.4;
   const stepDeg = 360 / TUBE_SIDES;
-  const chordW = intSize(2 * rInt * Math.sin(deg2rad(stepDeg * 0.5)) + 2.2);
+  const chordW = intSize(2 * rInt * Math.sin(deg2rad(stepDeg * 0.5)) + 0.8);
   const trimW = intSize(chordW * 0.45);
 
   for (let i = 0; i < TUBE_SIDES; i++) {
@@ -817,7 +825,7 @@ function buildPlainTubeEntries(radius, length, pal, opts = {}) {
 
     const hullBase = {
       lx: round2(sx), ly: round2(sy), lz: 0,
-      ex: 0, ey: 0, ez, wX: chordW, hY: WALL_T, dZ: intSize(length + 3),
+      ex: 0, ey: 0, ez, wX: chordW, hY: WALL_T, dZ: intSize(length + 2.8),
       col: pal.hull, role: "hull", ringAxis: null
     };
     appendZSegments(entries, hullBase, -halfLen, halfLen, activeCutouts);
@@ -825,18 +833,19 @@ function buildPlainTubeEntries(radius, length, pal, opts = {}) {
     if (addTrimRibs && i % 2 === 0) {
       const trimBase = {
         lx: round2(sinA * (rInt + 1.5)), ly: round2(cosA * (rInt + 1.5)), lz: 0,
-        ex: 0, ey: 0, ez, wX: trimW, hY: PLATE_T, dZ: intSize(Math.max(6, length - 11)),
+        ex: 0, ey: 0, ez, wX: trimW, hY: PLATE_T, dZ: intSize(Math.max(6, length - 10)),
         col: pal.trim, role: "trim", ringAxis: null
       };
-      appendZSegments(entries, trimBase, -(length * 0.5 - 5.5), length * 0.5 - 5.5, activeCutouts);
+      appendZSegments(entries, trimBase, -(length * 0.5 - 5.0), length * 0.5 - 5.0, activeCutouts);
     }
+
     if (addEmissive && i % 4 === 1) {
       const emBase = {
         lx: round2(sinA * (rInt + 1.9)), ly: round2(cosA * (rInt + 1.9)), lz: 0,
-        ex: 0, ey: 0, ez, wX: intSize(Math.max(2, trimW * 0.75)), hY: 2, dZ: intSize(Math.max(8, length - 17)),
+        ex: 0, ey: 0, ez, wX: intSize(Math.max(2, trimW * 0.75)), hY: 2, dZ: intSize(Math.max(8, length - 16)),
         col: pal.emissive, role: "emissive", ringAxis: null
       };
-      appendZSegments(entries, emBase, -(length * 0.5 - 8.5), length * 0.5 - 8.5, activeCutouts);
+      appendZSegments(entries, emBase, -(length * 0.5 - 8.0), length * 0.5 - 8.0, activeCutouts);
     }
   }
 
@@ -848,15 +857,25 @@ function buildPlainTubeEntries(radius, length, pal, opts = {}) {
     else if (rw.side === "py") { wy = rInt; pitch = -90; ringAxis = "y"; }
     else if (rw.side === "ny") { wy = -rInt; pitch = 90; ringAxis = "y"; }
 
-    entries.push(...buildCircularDoorEntries(wx, wy, wz, rw.radius, pitch, yaw, 0, pal.trim, "ring", ringAxis, WALL_T + 1));
-    entries.push(...buildRoundGlassDiscEntries(wx, wy, wz, Math.max(2, rw.radius - 0.6), pitch, yaw, 0, pal.glass, WINDOW_RINGS, WINDOW_GLASS_T, 0.8));
+    entries.push(...buildConnectorStyleWindowEntries(wx, wy, wz, rw.radius, pitch, yaw, pal, {
+      includeGlass: true,
+      includeEmissiveLip: false,
+      ringDepth: WALL_T + 1,
+      glassDepth: 1
+    }));
   }
 
-  const holeR = Math.min(doorR, rInt * 0.76);
-  entries.push(...buildCircularDoorEntries(0, 0, -length * 0.5, holeR, 0, 0, 0, pal.trim, "ring", "z", WALL_T + 1));
-  entries.push(...buildCircularDoorEntries(0, 0,  length * 0.5, holeR, 0, 0, 0, pal.trim, "ring", "z", WALL_T + 1));
+  // Smoothed interior bulkhead collars so tunnel transitions match the connector hubs
+  const holeR = Math.min(doorR, rInt * 0.78);
+  for (const zSign of [-1, 1]) {
+    const zEnd = zSign * length * 0.5;
+    entries.push(...buildCircularDoorEntries(0, 0, zEnd, holeR + 0.6, 0, 0, 0, pal.hull, "hull", "z", WALL_T + 1));
+    entries.push(...buildCircularDoorEntries(0, 0, zEnd, holeR, 0, 0, 0, pal.trim, "ring", "z", WALL_T + 1));
+  }
+
   return entries;
 }
+
 
 function buildNode1ConnectorEntries(size, pal) {
   const entries = [];
@@ -867,7 +886,7 @@ function buildNode1ConnectorEntries(size, pal) {
   const z1 =  coreLen * 0.5;
   const holeR = DOOR_RADIUS + 0.5;
   const stepDeg = 360 / TUBE_SIDES;
-  const chordW = intSize(2 * coreR * Math.sin(deg2rad(stepDeg * 0.5)) + 2.4);
+  const chordW = intSize(2 * coreR * Math.sin(deg2rad(stepDeg * 0.5)) + 0.8);
 
   for (let i = 0; i < TUBE_SIDES; i++) {
     const ang = i * stepDeg;
@@ -906,7 +925,7 @@ function buildNode1ConnectorEntries(size, pal) {
 
   const flangeR = 0.5 * (coreR + holeR);
   const flangeT = intSize(coreR - holeR + 4);
-  const flangeChord = intSize(2 * flangeR * Math.sin(deg2rad(stepDeg * 0.5)) + 3);
+  const flangeChord = intSize(2 * flangeR * Math.sin(deg2rad(stepDeg * 0.5)) + 1.2);
   for (const zEnd of [z0 + 1.0, z1 - 1.0]) {
     for (let i = 0; i < TUBE_SIDES; i++) {
       const ang = i * stepDeg;
@@ -1001,7 +1020,7 @@ function buildCupolaEntries(pal) {
     }));
   }
   entries.push(...buildCircularDoorEntries(0, 0, 11.2, 7.2, 0, 0, 0, pal.trim, "ring", "z", 2));
-  entries.push(...buildRoundGlassDiscEntries(0, 0, 11.2, 6.8, 0, 0, 0, pal.glass, WINDOW_RINGS, WINDOW_GLASS_T, 0.8));
+  entries.push(...buildLayeredCircleEntries(0, 0, 11.2, 6.8, 0, 0, 0, pal.glass, "glass", 2, LAYER_STEP));
   return entries;
 }
 
@@ -1018,38 +1037,24 @@ function buildAirlockEntries(pal) {
 function buildPMAEntries(pal) {
   const entries = buildPlainTubeEntries(12, 34, pal, { addEmissive: false, addTrimRibs: false, doorR: 7 });
   entries.push(...buildCircularDoorEntries(0, 0, 17, 10, 0, 0, 0, DARK_FRAME_RGB, "ring", "z", 4));
-  entries.push(Object.freeze({ lx: 0, ly: 0, lz: 17.5, ex: 0, ey: 0, ez: 0, wX: 18, hY: 18, dZ: 3, col: DARK_FRAME_RGB, role: "hull", ringAxis: null }));
+  entries.push(...buildLayeredCircleEntries(0, 0, 17.5, 8.5, 0, 0, 0, DARK_FRAME_RGB, "hull", 3, LAYER_STEP));
   return entries;
 }
 
-let pal_ref_hull = 0, pal_ref_trim = 0;
+let pal_ref_hull = 0, pal_ref_trim = 0, pal_ref_glass = 0;
 
 function buildSolidEndCapBp(capR) {
-  const capEntries = [];
-  const depth = END_CAP_T;
-
-  capEntries.push(
-    ...buildConcentricDiscEntries(0, 0, 0.5, capR, 0, 0, 0, pal_ref_hull, {
-      role: "end_cap",
-      ringAxis: null,
-      depth,
-      rings: END_CAP_RINGS,
-      centerCubeSize: Math.max(3, Math.round(capR * 0.45)),
-      ringOverlap: 0.0,
-      normalOffset: 0.0
-    })
-  );
-
-  capEntries.push(
-    ...buildCircularDoorEntries(0, 0, 1.5, capR, 0, 0, 0, pal_ref_trim, "end_cap_ring", "z", depth)
-  );
-
+  const glassR = Math.max(3, capR * 0.62);
+  // No solid hull backing behind the glass viewport: outer bezel collar + recessed glass disc only.
+  const capEntries = [
+    ...buildLayeredCircleEntries(0, 0, 0.0, capR, 0, 0, 0, pal_ref_hull, "end_cap", 2, LAYER_STEP, glassR),
+    ...buildCircularDoorEntries(0, 0, 1.6, capR, 0, 0, 0, pal_ref_trim, "end_cap_ring", "z", 2),
+    ...buildCircularDoorEntries(0, 0, 3.0, glassR, 0, 0, 0, pal_ref_trim, "ring", "z", 2),
+    ...buildLayeredCircleEntries(0, 0, 3.2, Math.max(2, glassR - 0.8), 0, 0, 0, pal_ref_glass, "glass", 1, LAYER_STEP * 1.15)
+  ];
   return Object.freeze({
-    name: `solid_end_cap_${Math.round(capR)}`,
-    length: WALL_T,
-    crossSize: capR * 2,
-    radius: capR,
-    localBox: Object.freeze([-capR, capR, -capR, capR, -1.5, 3.0]),
+    name: `solid_end_cap_${Math.round(capR)}`, length: WALL_T, crossSize: capR * 2, radius: capR,
+    localBox: Object.freeze([-capR, capR, -capR, capR, -1.5, 4.0]),
     entries: Object.freeze(capEntries)
   });
 }
@@ -1066,6 +1071,7 @@ function freezeBlueprint(name, length, crossSize, entries) {
 function buildStage1Blueprints(walkwayLen, pal) {
   pal_ref_hull = pal.hull;
   pal_ref_trim = pal.trim;
+  pal_ref_glass = pal.glass;
 
   const connectorBp = freezeBlueprint("node1_connector", CONNECTOR_SIZE, CONNECTOR_SIZE, buildNode1ConnectorEntries(CONNECTOR_SIZE, pal));
   const walkwayBp   = freezeBlueprint("walkway_truss", walkwayLen, WALKWAY_CROSS, buildEnclosedWalkwayTrussEntries(walkwayLen, WALKWAY_R, pal));
@@ -1078,11 +1084,9 @@ function buildStage1Blueprints(walkwayLen, pal) {
     { side: "nx", cy: 0, cz:  BRANCH_LEN * 0.23, radius: habWinR },
     { side: "py", cx: 0, cz: 0,                  radius: habWinR }
   ];
-  const habEntries = buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
-    addEmissive: false, addTrimRibs: true, doorR: DOOR_RADIUS,
-    roundWindows: habWindows
-  });
-  const habBp = freezeBlueprint("hab", BRANCH_LEN, WALKWAY_CROSS, habEntries);
+  const habBp = freezeBlueprint("hab", BRANCH_LEN, WALKWAY_CROSS, buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
+    addEmissive: false, addTrimRibs: true, doorR: DOOR_RADIUS, roundWindows: habWindows
+  }));
 
   const sciWinR = 8.0;
   const sciWindows = [
@@ -1091,11 +1095,9 @@ function buildStage1Blueprints(walkwayLen, pal) {
     { side: "py", cx: 0, cz: -BRANCH_LEN * 0.22, radius: 7.0 },
     { side: "py", cx: 0, cz:  BRANCH_LEN * 0.22, radius: 7.0 }
   ];
-  const sciEntries = buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
-    addEmissive: true, addTrimRibs: true, doorR: DOOR_RADIUS,
-    roundWindows: sciWindows
-  });
-  const scienceBp = freezeBlueprint("science", BRANCH_LEN, WALKWAY_CROSS, sciEntries);
+  const scienceBp = freezeBlueprint("science", BRANCH_LEN, WALKWAY_CROSS, buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
+    addEmissive: true, addTrimRibs: true, doorR: DOOR_RADIUS, roundWindows: sciWindows
+  }));
 
   const shaftBp   = freezeBlueprint("shaft", SHAFT_H, SHAFT_R * 2, buildPlainTubeEntries(SHAFT_R, SHAFT_H, pal, { addEmissive: true, addTrimRibs: true, doorR: 9 }));
   const cupolaBp  = freezeBlueprint("cupola", 24, 26, buildCupolaEntries(pal));
@@ -1397,11 +1399,13 @@ function runSolarPanelPassStage7(prims, blueprints, solarAnchors, simBoxes, para
 
 function resolveZFightingStage8(prims) {
   let fixedCount = 0;
-  const cellSize = 40;
+  const cellSize = 48;
   const grid = new Map();
   const baseLen = prims.length;
   const boxes = prims.map(p => RotationMath.primAABB(p));
   const patches = [];
+  const patchedPairs = new Set();
+  const patchStep = Math.max(0.35, ZFIGHT_STEP * 3.5);
 
   function getCellKeys(box) {
     const keys = [];
@@ -1423,40 +1427,22 @@ function resolveZFightingStage8(prims) {
     }
   }
 
-  function isPointInsideSolid(px, py, pz, skipA, skipB) {
-    const k = `${Math.floor(px / cellSize)},${Math.floor(py / cellSize)},${Math.floor(pz / cellSize)}`;
-    const bucket = grid.get(k);
-    if (!bucket) return false;
-    const eps = 0.05;
-    for (let bi = 0; bi < bucket.length; bi++) {
-      const idx = bucket[bi];
-      if (idx === skipA || idx === skipB) continue;
-      const b = boxes[idx];
-      if (px > b[0] + eps && px < b[1] - eps &&
-          py > b[2] + eps && py < b[3] - eps &&
-          pz > b[4] + eps && pz < b[5] - eps) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function isOpenToAir(cx, cy, cz, nx, ny, nz, halfThick, skipA, skipB) {
-    const probeDist = halfThick + 0.8;
-    const posOpen = !isPointInsideSolid(cx + nx * probeDist, cy + ny * probeDist, cz + nz * probeDist, skipA, skipB);
-    const negOpen = !isPointInsideSolid(cx - nx * probeDist, cy - ny * probeDist, cz - nz * probeDist, skipA, skipB);
-    if (posOpen && !negOpen) return [nx, ny, nz];
-    if (negOpen && !posOpen) return [-nx, -ny, -nz];
-    if (posOpen || negOpen) return [nx, ny, nz];
-    return null;
-  }
-
   for (let i = 0; i < baseLen; i++) {
-    const roleA = prims[i]._meta?.role;
-    if (roleA === "glass") continue;
+    const src = prims[i];
+    const metaA = src._meta || {};
+    if (
+      metaA.role === "hull" ||
+      metaA.role === "trim" ||
+      metaA.role === "emissive" ||
+      metaA.role === "ring" ||
+      metaA.role === "glass" ||
+      metaA.role === "end_cap_ring" ||
+      metaA.role === "solar"
+    ) continue;
 
     const a = boxes[i];
     const checkSet = new Set();
+
     for (const k of getCellKeys(a)) {
       const bucket = grid.get(k);
       if (!bucket) continue;
@@ -1464,54 +1450,48 @@ function resolveZFightingStage8(prims) {
         const j = bucket[bi];
         if (j >= i || checkSet.has(j)) continue;
         checkSet.add(j);
-        const roleB = prims[j]._meta?.role;
-        if (roleB === "glass") continue;
+
+        const other = prims[j];
+        const metaB = other._meta || {};
+        if (metaA.moduleId !== -1 && metaA.moduleId === metaB.moduleId) continue;
+        if (src.rgb255 === other.rgb255) continue;
+        if (
+          Math.abs(src.ex - other.ex) > 0.25 ||
+          Math.abs(src.ey - other.ey) > 0.25 ||
+          Math.abs(src.ez - other.ez) > 0.25
+        ) continue;
 
         const b = boxes[j];
         const xMin = Math.max(a[0], b[0]), xMax = Math.min(a[1], b[1]);
         const yMin = Math.max(a[2], b[2]), yMax = Math.min(a[3], b[3]);
         const zMin = Math.max(a[4], b[4]), zMax = Math.min(a[5], b[5]);
         const ox = xMax - xMin, oy = yMax - yMin, oz = zMax - zMin;
-        if (ox < 0.8 || oy < 0.8 || oz < 0.8) continue;
+        if (ox < 1.5 || oy < 1.5 || oz < 1.5) continue;
 
-        const M = RotationMath.mat3FromEuler(prims[i].ey, prims[i].ex, prims[i].ez);
-        const [wX, hY, dZ] = RotationMath.decodeSize(prims[i].sizeI);
-        const localAxes = [
-          { n: [M[0], M[3], M[6]], half: wX * 0.5 },
-          { n: [M[1], M[4], M[7]], half: hY * 0.5 },
-          { n: [M[2], M[5], M[8]], half: dZ * 0.5 }
-        ];
+        let axIdx = 0, minSpan = ox, faceArea = oy * oz;
+        if (oy < minSpan) { axIdx = 1; minSpan = oy; faceArea = ox * oz; }
+        if (oz < minSpan) { axIdx = 2; minSpan = oz; faceArea = ox * oy; }
+        if (minSpan > 1.2 || faceArea < 16.0) continue;
 
-        const cx = 0.5 * (xMin + xMax);
-        const cy = 0.5 * (yMin + yMax);
-        const cz = 0.5 * (zMin + zMax);
+        const pairKey = `${j}:${i}:${axIdx}`;
+        if (patchedPairs.has(pairKey)) continue;
+        patchedPairs.add(pairKey);
 
-        let chosenDir = null;
-        let chosenHalf = 1.0;
-        for (const ax of localAxes) {
-          const dir = isOpenToAir(cx, cy, cz, ax.n[0], ax.n[1], ax.n[2], ax.half, i, j);
-          if (dir) {
-            chosenDir = dir;
-            chosenHalf = ax.half;
-            break;
-          }
-        }
-        if (!chosenDir) continue;
+        const srcCenter = [src.px, src.py, src.pz];
+        const otherCenter = [other.px, other.py, other.pz];
+        const sign = srcCenter[axIdx] >= otherCenter[axIdx] ? 1 : -1;
 
-        const patchW = intSize(Math.max(1, Math.min(wX, Math.max(ox, oz))));
-        const patchH = intSize(Math.max(1, Math.min(hY, Math.max(oy, 2))));
-        const patchD = intSize(Math.max(1, Math.min(dZ, Math.min(chosenHalf * 0.5, 3))));
-
+        const [srcW, srcH, srcD] = RotationMath.decodeSize(src.sizeI);
         patches.push({
-          px: round2(cx + chosenDir[0] * ZFIGHT_STEP),
-          py: round2(cy + chosenDir[1] * ZFIGHT_STEP),
-          pz: round2(cz + chosenDir[2] * ZFIGHT_STEP),
-          ex: prims[i].ex,
-          ey: prims[i].ey,
-          ez: prims[i].ez,
-          sizeI: RotationMath.encodeSize(patchW, patchH, patchD),
-          rgb255: prims[i].rgb255,
-          _meta: { role: "zfight_patch", moduleId: prims[i]._meta?.moduleId ?? -1, moduleType: "zfight_patch", ringAxis: null }
+          px: round2(src.px + (axIdx === 0 ? sign * patchStep : 0)),
+          py: round2(src.py + (axIdx === 1 ? sign * patchStep : 0)),
+          pz: round2(src.pz + (axIdx === 2 ? sign * patchStep : 0)),
+          ex: src.ex,
+          ey: src.ey,
+          ez: src.ez,
+          sizeI: RotationMath.encodeSize(srcW, srcH, srcD),
+          rgb255: src.rgb255,
+          _meta: { role: "zfight_patch", moduleId: metaA.moduleId ?? -1, moduleType: "zfight_patch", ringAxis: null }
         });
         fixedCount++;
         break;
@@ -1520,8 +1500,27 @@ function resolveZFightingStage8(prims) {
   }
 
   for (const patch of patches) prims.push(patch);
-  dbg(`Stage 8 complete — added ${fixedCount} rotation-matched Z-fighting patches`);
+  dbg(`Stage 8 complete — added ${fixedCount} cross-module Z-fighting patches`);
   return fixedCount;
+}
+
+function applyBuildScale(cleanPrims, scale) {
+  const s = Number(scale);
+  if (!Number.isFinite(s) || s <= 0) throw new Error("Build scale must be greater than 0.");
+  let clampedPrims = 0;
+  const scaledPrims = cleanPrims.map(p => {
+    const [wX, hY, dZ] = RotationMath.decodeSize(p.sizeI);
+    const sw = wX * s, sh = hY * s, sd = dZ * s;
+    if (sw > 255 || sh > 255 || sd > 255) clampedPrims++;
+    return {
+      ...p,
+      px: round2(p.px * s),
+      py: round2(p.py * s),
+      pz: round2(p.pz * s),
+      sizeI: RotationMath.encodeSize(sw, sh, sd)
+    };
+  });
+  return { scaledPrims, clampedPrims };
 }
 
 function auditEffectAlphas(cleanPrims, pal) {
@@ -1543,10 +1542,11 @@ function auditEffectAlphas(cleanPrims, pal) {
 }
 
 function generateStationData(params) {
-  const { trussBays, solarPairs, clearance, jitter, seed, regenIndex, capUnused } = params;
+  const { trussBays, solarPairs, clearance, jitter, seed, regenIndex, capUnused, buildScale = 1.0 } = params;
   if (!Number.isFinite(trussBays) || trussBays < 1 || trussBays > 16) throw new Error("Connector spans must be between 1 and 16.");
   if (!Number.isFinite(solarPairs) || solarPairs < 0.5 || solarPairs > 12) throw new Error("Solar panel pairs must be between 0.5 and 12.");
   if (!Number.isFinite(clearance) || !Number.isFinite(jitter) || !Number.isFinite(seed)) throw new Error("Numeric parameters must be valid numbers.");
+  if (!Number.isFinite(buildScale) || buildScale < 0.25 || buildScale > 3.0) throw new Error("Build scale must be between 0.25 and 3.0.");
 
   const pal = getPalette();
   const sNum = Math.trunc(seed) || 1, rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
@@ -1564,20 +1564,21 @@ function generateStationData(params) {
   const zFightFixed = resolveZFightingStage8(prims);
   const patchCount = prims.length - structCount - capCount - solarCount;
 
-  const cleanPrims = prims.map(({ _meta, ...rest }) => rest);
+  const rawPrims = prims.map(({ _meta, ...rest }) => rest);
+  const { scaledPrims, clampedPrims } = applyBuildScale(rawPrims, buildScale);
   const verifiedCounts = [structCount, capCount, solarCount + patchCount];
-  if (verifiedCounts[0] + verifiedCounts[1] + verifiedCounts[2] !== cleanPrims.length) {
+  if (verifiedCounts[0] + verifiedCounts[1] + verifiedCounts[2] !== scaledPrims.length) {
     throw new Error("Export count mismatch between primCounts and primData.length.");
   }
 
-  const alphaAudit = auditEffectAlphas(cleanPrims, pal);
+  const alphaAudit = auditEffectAlphas(scaledPrims, pal);
   if (alphaAudit.mismatches > 0) {
     throw new Error(`Exported ${alphaAudit.mismatches} primitives with unexpected effect alpha bytes.`);
   }
 
   return {
-    mccd: { version: "0.248c", localPath: null, downloadURL: null, textureURL: null, stageURL: "", primCounts: verifiedCounts, primData: cleanPrims, scale: 0 },
-    meta: { total: cleanPrims.length, primCounts: verifiedCounts, ...layout.stats, capsCount: capRes.capsCount, solarPlaced: solarRes.solarPlaced, skipped: layout.stats.skipped + solarRes.solarSkipped, checkedRings: ringCheck.checkedRings, realignedRings: ringCheck.realignedRings, zFightFixed }
+    mccd: { version: "0.248c", localPath: null, downloadURL: null, textureURL: null, stageURL: "", primCounts: verifiedCounts, primData: scaledPrims, scale: buildScale },
+    meta: { total: scaledPrims.length, primCounts: verifiedCounts, buildScale, clampedPrims, ...layout.stats, capsCount: capRes.capsCount, solarPlaced: solarRes.solarPlaced, skipped: layout.stats.skipped + solarRes.solarSkipped, checkedRings: ringCheck.checkedRings, realignedRings: ringCheck.realignedRings, zFightFixed }
   };
 }
 
@@ -1684,6 +1685,7 @@ function regenerate(mode = "regen") {
       solarPairs: Number(document.getElementById("solarPairs").value),
       clearance: Number(document.getElementById("clearance").value),
       jitter: Number(document.getElementById("jitter").value),
+      buildScale: Number(document.getElementById("buildScale").value),
       seed: Number(seedInput.value),
       regenIndex: regenCounter,
       randomize: Boolean(document.getElementById("randomize").checked),
@@ -1694,10 +1696,11 @@ function regenerate(mode = "regen") {
     buildRenderCache(currentResult.mccd.primData);
     const m = currentResult.meta, mc = m.modCounts;
     const sizeLabel = formatByteSize(m.total * 84 + 160);
+    const clampNote = m.clampedPrims > 0 ? ` &nbsp;|&nbsp; <span style="color:#fbbf24;">Clamped:${m.clampedPrims}</span>` : "";
     document.getElementById("primBadge").textContent = `${m.total} primitives (~${sizeLabel})`;
     document.getElementById("statsBox").innerHTML =
-      `<strong>Seed:</strong> ${Math.trunc(params.seed)} (iter #${params.regenIndex}) &nbsp;|&nbsp; <strong>Bias:</strong> ${m.verticalBias ? "Vertical" : "Horizontal"}<br>` +
-      `<strong>Node 1 Hubs:</strong> ${m.connectorCount} &nbsp;|&nbsp; <strong>Solid Caps:</strong> ${m.capsCount}<br>` +
+      `<strong>Seed:</strong> ${Math.trunc(params.seed)} (iter #${params.regenIndex}) &nbsp;|&nbsp; <strong>Scale:</strong> ${m.buildScale.toFixed(2)}x${clampNote}<br>` +
+      `<strong>Bias:</strong> ${m.verticalBias ? "Vertical" : "Horizontal"} &nbsp;|&nbsp; <strong>Node 1 Hubs:</strong> ${m.connectorCount} &nbsp;|&nbsp; <strong>Caps:</strong> ${m.capsCount}<br>` +
       `<strong>6-Axis:</strong> +X:${m.posX} -X:${m.negX} +Y:${m.posY} -Y:${m.negY} +Z:${m.posZ} -Z:${m.negZ}<br>` +
       `<strong>Capped Modules:</strong> Hab:${mc.hab}/${MODULE_CAPS.hab} Sci:${mc.science}/${MODULE_CAPS.science} Cup:${mc.cupola}/${MODULE_CAPS.cupola} Air:${mc.airlock}/${MODULE_CAPS.airlock} PMA:${mc.pma}/${MODULE_CAPS.pma}<br>` +
       `<strong>Solar:</strong> ${m.solarPlaced} &nbsp;|&nbsp; <strong>Z-Fix:</strong> ${m.zFightFixed} &nbsp;|&nbsp; <strong>Skip:</strong> ${m.skipped}`;
@@ -1783,7 +1786,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && activeSlot) closeColorEditor();
 });
 
-for (const id of ["trussBays", "solarPairs", "clearance", "jitter"]) {
+for (const id of ["trussBays", "solarPairs", "clearance", "jitter", "buildScale"]) {
   document.getElementById(id).addEventListener("input", scheduleSmoothRegenerate);
 }
 for (const id of ["randomize", "capUnused", "debugLog"]) {
@@ -1803,7 +1806,7 @@ document.getElementById("downloadBtn").addEventListener("click", () => {
     } else if (!rawName.toLowerCase().endsWith(".mccd")) {
       rawName += ".mccd";
     }
-    const payload = JSON.stringify({ ...currentResult.mccd, scale: 0 });
+    const payload = JSON.stringify(currentResult.mccd);
     const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
