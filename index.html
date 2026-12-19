@@ -293,8 +293,8 @@
 
   <div class="field-row">
     <div class="field" style="flex:1;">
-      <label for="buildScale">Build Scale (positions + sizeI)</label>
-      <input type="number" id="buildScale" min="0.25" max="3.0" step="0.05" value="1.0" />
+      <label for="buildScale">Base Scale (pre-Stage 1)</label>
+      <input type="number" id="buildScale" min="0.5" max="2.0" step="0.05" value="1.0" />
     </div>
     <div class="field" style="flex:1;">
       <label for="seed">Seed</label>
@@ -341,7 +341,7 @@
 
 <script>
 // ============================================================================
-// SCALED CONSTANTS & STRICT EFFECT ENCODING
+// BASE CONSTANTS & STRICT EFFECT ENCODING
 // ============================================================================
 const SWAP_SIZEI_XZ  = true;
 const ZFIGHT_STEP    = 0.1;
@@ -360,13 +360,13 @@ const BRANCH_LEN     = 84;
 const SHAFT_H        = 58;
 const SHAFT_R        = 13;
 
-const DUMMY_ALPHA = 250;
 const EFFECT_ALPHA = Object.freeze({
-  standard: 255,
-  emissive: 254,
-  glass:    253,
-  smooth:   248,
-  water:    252
+  standard: 255, // 0xFF
+  emissive: 254, // 0xFE
+  glass:    253, // 0xFD
+  water:    252, // 0xFC
+  smooth:   251, // 0xFB (verify against 0x00 in-game)
+  dummy:    0    // 0x00 (verify against 0xFB in-game)
 });
 
 const colorState = {
@@ -392,6 +392,33 @@ const AXES_6 = Object.freeze([
   { id: "pz", dir: [ 0,  0,  1], yaw:   0, pitch:   0, opp: "nz" },
   { id: "nz", dir: [ 0,  0, -1], yaw: 180, pitch:   0, opp: "pz" }
 ]);
+
+function createScaledMetrics(scale = 1.0, baseWalkwayLen = 92) {
+  const s = Number(scale);
+  if (!Number.isFinite(s) || s < 0.5 || s > 2.0) {
+    throw new Error("Base scale must be between 0.5 and 2.0.");
+  }
+  const connectorSize = CONNECTOR_SIZE * s;
+  const walkwayCross  = WALKWAY_CROSS * s;
+  const doorRadius    = DOOR_RADIUS * s;
+  return Object.freeze({
+    scale: s,
+    floorY: FLOOR_Y * s,
+    wallT: Math.max(1, WALL_T * s),
+    plateT: Math.max(1, PLATE_T * s),
+    layerStep: Math.max(1.8, LAYER_STEP * s),
+    zfightStep: Math.max(0.08, ZFIGHT_STEP * s),
+    connectorSize,
+    connectorR: connectorSize * 0.5,
+    walkwayCross,
+    walkwayR: walkwayCross * 0.5,
+    walkwayLen: baseWalkwayLen * s,
+    doorRadius,
+    branchLen: BRANCH_LEN * s,
+    shaftH: SHAFT_H * s,
+    shaftR: SHAFT_R * s
+  });
+}
 
 function dbg(...args) {
   if (document.getElementById("debugLog")?.checked) {
@@ -650,9 +677,9 @@ const RotationMath = {
 };
 
 // ============================================================================
-// STAGE 1: FROZEN BLUEPRINTS & CONCENTRIC LAYERED CIRCLES
+// STAGE 1: SCALED BLUEPRINTS & CONCENTRIC LAYERED CIRCLES
 // ============================================================================
-function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, role = "ring", ringAxis = "z", depth = WALL_T) {
+function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, role = "ring", ringAxis = "z", depth = WALL_T, wallThick = WALL_T) {
   const entries = [];
   const stepDeg = 360 / TUBE_SIDES;
   const chordW = intSize(2 * radius * Math.sin(deg2rad(stepDeg * 0.5)) + 0.6);
@@ -668,7 +695,7 @@ function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, rol
     entries.push(Object.freeze({
       lx: round2(cx + rx), ly: round2(cy + ry), lz: round2(cz + rz),
       ex: angEuler.ex, ey: angEuler.ey, ez: angEuler.ez,
-      wX: chordW, hY: WALL_T, dZ: intSize(depth), col, role, ringAxis
+      wX: chordW, hY: intSize(wallThick), dZ: intSize(depth), col, role, ringAxis
     }));
   }
   return entries;
@@ -736,33 +763,31 @@ function appendZSegments(entries, baseEntry, zStart, zEnd, cutouts) {
   }
 }
 
-function buildConnectorStyleWindowEntries(cx, cy, cz, radius, pitch, yaw, pal, opts = {}) {
+function buildConnectorStyleWindowEntries(cx, cy, cz, radius, pitch, yaw, pal, m, opts = {}) {
   const {
     includeGlass = true,
-    includeEmissiveLip = true,
-    ringDepth = WALL_T + 1,
+    includeEmissiveLip = false,
+    ringDepth = m.wallT + 1,
     glassDepth = 1
   } = opts;
 
   const entries = [];
   const rOuter = Math.max(3, radius);
-  const rInner = Math.max(2, rOuter - 1.6);
+  const rInner = Math.max(2, rOuter - 1.6 * m.scale);
 
-  // Match the 6-axis connector collar stack: outer hull sleeve -> trim bezel -> optional emissive lip
-  entries.push(...buildCircularDoorEntries(cx, cy, cz, rOuter + 0.6, pitch, yaw, 0, pal.hull, "hull", "z", ringDepth));
-  entries.push(...buildCircularDoorEntries(cx, cy, cz, rOuter, pitch, yaw, 0, pal.trim, "ring", "z", ringDepth));
+  entries.push(...buildCircularDoorEntries(cx, cy, cz, rOuter + 0.6 * m.scale, pitch, yaw, 0, pal.hull, "hull", "z", ringDepth, m.wallT));
+  entries.push(...buildCircularDoorEntries(cx, cy, cz, rOuter, pitch, yaw, 0, pal.trim, "ring", "z", ringDepth, m.wallT));
   if (includeEmissiveLip) {
-    entries.push(...buildCircularDoorEntries(cx, cy, cz, rInner, pitch, yaw, 0, pal.emissive, "emissive", "z", 2));
+    entries.push(...buildCircularDoorEntries(cx, cy, cz, rInner, pitch, yaw, 0, pal.emissive, "emissive", "z", Math.max(2, 2 * m.scale), m.wallT));
   }
 
   if (includeGlass) {
-    // Coplanar stepped glass rings (no solid backing cube behind the center)
-    const step = Math.max(2.0, LAYER_STEP);
+    const step = Math.max(2.0, m.layerStep);
     const planeM = RotationMath.mat3FromEuler(yaw, pitch, 0);
     const stepDeg = 360 / TUBE_SIDES;
     const gDepth = intSize(glassDepth);
 
-    for (let r = Math.max(2.2, rInner - 1.2); r > step * 0.9; r -= step) {
+    for (let r = Math.max(2.2, rInner - 1.2 * m.scale); r > step * 0.9; r -= step) {
       const bandH = intSize(Math.min(step + 0.25, r));
       const chordW = intSize(2 * r * Math.sin(deg2rad(stepDeg * 0.5)) + 0.4);
       for (let i = 0; i < TUBE_SIDES; i++) {
@@ -772,31 +797,21 @@ function buildConnectorStyleWindowEntries(cx, cy, cz, radius, pitch, yaw, pal, o
         const segM = RotationMath.multiplyMat3(planeM, RotationMath.mat3FromEuler(0, 0, -ang));
         const angEuler = RotationMath.eulerFromMat3(segM);
         entries.push(Object.freeze({
-          lx: round2(cx + rx),
-          ly: round2(cy + ry),
-          lz: round2(cz + rz),
-          ex: angEuler.ex,
-          ey: angEuler.ey,
-          ez: angEuler.ez,
-          wX: chordW,
-          hY: bandH,
-          dZ: gDepth,
-          col: pal.glass,
-          role: "glass",
-          ringAxis: null
+          lx: round2(cx + rx), ly: round2(cy + ry), lz: round2(cz + rz),
+          ex: angEuler.ex, ey: angEuler.ey, ez: angEuler.ez,
+          wX: chordW, hY: bandH, dZ: gDepth, col: pal.glass, role: "glass", ringAxis: null
         }));
       }
     }
   }
-
   return entries;
 }
 
-function buildPlainTubeEntries(radius, length, pal, opts = {}) {
-  const { addEmissive = false, addTrimRibs = true, doorR = DOOR_RADIUS, roundWindows = [] } = opts;
+function buildPlainTubeEntries(radius, length, pal, m, opts = {}) {
+  const { addEmissive = false, addTrimRibs = true, doorR = m.doorRadius, roundWindows = [] } = opts;
   const entries = [];
   const rInt = intSize(radius);
-  const halfLen = length * 0.5 + 1.4;
+  const halfLen = length * 0.5 + 1.4 * m.scale;
   const stepDeg = 360 / TUBE_SIDES;
   const chordW = intSize(2 * rInt * Math.sin(deg2rad(stepDeg * 0.5)) + 0.8);
   const trimW = intSize(chordW * 0.45);
@@ -825,66 +840,61 @@ function buildPlainTubeEntries(radius, length, pal, opts = {}) {
 
     const hullBase = {
       lx: round2(sx), ly: round2(sy), lz: 0,
-      ex: 0, ey: 0, ez, wX: chordW, hY: WALL_T, dZ: intSize(length + 2.8),
+      ex: 0, ey: 0, ez, wX: chordW, hY: intSize(m.wallT), dZ: intSize(length + 2.8 * m.scale),
       col: pal.hull, role: "hull", ringAxis: null
     };
     appendZSegments(entries, hullBase, -halfLen, halfLen, activeCutouts);
 
     if (addTrimRibs && i % 2 === 0) {
       const trimBase = {
-        lx: round2(sinA * (rInt + 1.5)), ly: round2(cosA * (rInt + 1.5)), lz: 0,
-        ex: 0, ey: 0, ez, wX: trimW, hY: PLATE_T, dZ: intSize(Math.max(6, length - 10)),
+        lx: round2(sinA * (rInt + 1.5 * m.scale)), ly: round2(cosA * (rInt + 1.5 * m.scale)), lz: 0,
+        ex: 0, ey: 0, ez, wX: trimW, hY: intSize(m.plateT), dZ: intSize(Math.max(6, length - 10 * m.scale)),
         col: pal.trim, role: "trim", ringAxis: null
       };
-      appendZSegments(entries, trimBase, -(length * 0.5 - 5.0), length * 0.5 - 5.0, activeCutouts);
+      appendZSegments(entries, trimBase, -(length * 0.5 - 5.0 * m.scale), length * 0.5 - 5.0 * m.scale, activeCutouts);
     }
 
     if (addEmissive && i % 4 === 1) {
       const emBase = {
-        lx: round2(sinA * (rInt + 1.9)), ly: round2(cosA * (rInt + 1.9)), lz: 0,
-        ex: 0, ey: 0, ez, wX: intSize(Math.max(2, trimW * 0.75)), hY: 2, dZ: intSize(Math.max(8, length - 16)),
+        lx: round2(sinA * (rInt + 1.9 * m.scale)), ly: round2(cosA * (rInt + 1.9 * m.scale)), lz: 0,
+        ex: 0, ey: 0, ez, wX: intSize(Math.max(2, trimW * 0.75)), hY: intSize(2 * m.scale), dZ: intSize(Math.max(8, length - 16 * m.scale)),
         col: pal.emissive, role: "emissive", ringAxis: null
       };
-      appendZSegments(entries, emBase, -(length * 0.5 - 8.0), length * 0.5 - 8.0, activeCutouts);
+      appendZSegments(entries, emBase, -(length * 0.5 - 8.0 * m.scale), length * 0.5 - 8.0 * m.scale, activeCutouts);
     }
   }
 
   for (const rw of roundWindows) {
     let wx = rw.cx || 0, wy = rw.cy || 0, wz = rw.cz;
-    let pitch = 0, yaw = 0, ringAxis = "x";
-    if (rw.side === "px") { wx = rInt; yaw = 90; ringAxis = "x"; }
-    else if (rw.side === "nx") { wx = -rInt; yaw = 270; ringAxis = "x"; }
-    else if (rw.side === "py") { wy = rInt; pitch = -90; ringAxis = "y"; }
-    else if (rw.side === "ny") { wy = -rInt; pitch = 90; ringAxis = "y"; }
+    let pitch = 0, yaw = 0;
+    if (rw.side === "px") { wx = rInt; yaw = 90; }
+    else if (rw.side === "nx") { wx = -rInt; yaw = 270; }
+    else if (rw.side === "py") { wy = rInt; pitch = -90; }
+    else if (rw.side === "ny") { wy = -rInt; pitch = 90; }
 
-    entries.push(...buildConnectorStyleWindowEntries(wx, wy, wz, rw.radius, pitch, yaw, pal, {
-      includeGlass: true,
-      includeEmissiveLip: false,
-      ringDepth: WALL_T + 1,
-      glassDepth: 1
+    entries.push(...buildConnectorStyleWindowEntries(wx, wy, wz, rw.radius, pitch, yaw, pal, m, {
+      includeGlass: true, includeEmissiveLip: false, ringDepth: m.wallT + 1, glassDepth: 1
     }));
   }
 
-  // Smoothed interior bulkhead collars so tunnel transitions match the connector hubs
   const holeR = Math.min(doorR, rInt * 0.78);
   for (const zSign of [-1, 1]) {
     const zEnd = zSign * length * 0.5;
-    entries.push(...buildCircularDoorEntries(0, 0, zEnd, holeR + 0.6, 0, 0, 0, pal.hull, "hull", "z", WALL_T + 1));
-    entries.push(...buildCircularDoorEntries(0, 0, zEnd, holeR, 0, 0, 0, pal.trim, "ring", "z", WALL_T + 1));
+    entries.push(...buildCircularDoorEntries(0, 0, zEnd, holeR + 0.6 * m.scale, 0, 0, 0, pal.hull, "hull", "z", m.wallT + 1, m.wallT));
+    entries.push(...buildCircularDoorEntries(0, 0, zEnd, holeR, 0, 0, 0, pal.trim, "ring", "z", m.wallT + 1, m.wallT));
   }
-
   return entries;
 }
 
-
-function buildNode1ConnectorEntries(size, pal) {
+function buildNode1ConnectorEntries(pal, m) {
   const entries = [];
+  const size = m.connectorSize;
   const half = size * 0.5;
-  const coreR = 19;
-  const coreLen = size - 2;
+  const coreR = 19 * m.scale;
+  const coreLen = size - 2 * m.scale;
   const z0 = -coreLen * 0.5;
   const z1 =  coreLen * 0.5;
-  const holeR = DOOR_RADIUS + 0.5;
+  const holeR = m.doorRadius + 0.5 * m.scale;
   const stepDeg = 360 / TUBE_SIDES;
   const chordW = intSize(2 * coreR * Math.sin(deg2rad(stepDeg * 0.5)) + 0.8);
 
@@ -895,47 +905,43 @@ function buildNode1ConnectorEntries(size, pal) {
     const px = sinA * coreR;
     const py = cosA * coreR;
     const ez = RotationMath.normAngle(-ang);
-
     const isHorizDom = Math.abs(sinA) >= Math.abs(cosA);
     const normalOffset = isHorizDom ? Math.abs(py) : Math.abs(px);
 
     if (normalOffset >= holeR) {
       entries.push(Object.freeze({
         lx: px, ly: py, lz: 0, ex: 0, ey: 0, ez,
-        wX: chordW, hY: WALL_T + 1, dZ: intSize(coreLen), col: pal.hull, role: "hull", ringAxis: null
+        wX: chordW, hY: intSize(m.wallT + 1), dZ: intSize(coreLen), col: pal.hull, role: "hull", ringAxis: null
       }));
     } else {
       const halfChordZ = Math.sqrt(Math.max(0, holeR * holeR - normalOffset * normalOffset));
-      const zA1 = -halfChordZ;
-      const zB0 =  halfChordZ;
+      const zA1 = -halfChordZ, zB0 = halfChordZ;
       if (zA1 - z0 >= 1) {
         entries.push(Object.freeze({
           lx: px, ly: py, lz: round2(0.5 * (z0 + zA1)), ex: 0, ey: 0, ez,
-          wX: chordW, hY: WALL_T + 1, dZ: intSize(zA1 - z0 + 1), col: pal.hull, role: "hull", ringAxis: null
+          wX: chordW, hY: intSize(m.wallT + 1), dZ: intSize(zA1 - z0 + 1), col: pal.hull, role: "hull", ringAxis: null
         }));
       }
       if (z1 - zB0 >= 1) {
         entries.push(Object.freeze({
           lx: px, ly: py, lz: round2(0.5 * (zB0 + z1)), ex: 0, ey: 0, ez,
-          wX: chordW, hY: WALL_T + 1, dZ: intSize(z1 - zB0 + 1), col: pal.hull, role: "hull", ringAxis: null
+          wX: chordW, hY: intSize(m.wallT + 1), dZ: intSize(z1 - zB0 + 1), col: pal.hull, role: "hull", ringAxis: null
         }));
       }
     }
   }
 
   const flangeR = 0.5 * (coreR + holeR);
-  const flangeT = intSize(coreR - holeR + 4);
+  const flangeT = intSize(Math.max(2, coreR - holeR + 4 * m.scale));
   const flangeChord = intSize(2 * flangeR * Math.sin(deg2rad(stepDeg * 0.5)) + 1.2);
-  for (const zEnd of [z0 + 1.0, z1 - 1.0]) {
+  for (const zEnd of [z0 + 1.0 * m.scale, z1 - 1.0 * m.scale]) {
     for (let i = 0; i < TUBE_SIDES; i++) {
       const ang = i * stepDeg;
       const rad = deg2rad(ang);
       entries.push(Object.freeze({
-        lx: round2(Math.sin(rad) * flangeR),
-        ly: round2(Math.cos(rad) * flangeR),
-        lz: round2(zEnd),
+        lx: round2(Math.sin(rad) * flangeR), ly: round2(Math.cos(rad) * flangeR), lz: round2(zEnd),
         ex: 0, ey: 0, ez: RotationMath.normAngle(-ang),
-        wX: flangeChord, hY: flangeT, dZ: WALL_T + 1, col: pal.hull, role: "hull", ringAxis: null
+        wX: flangeChord, hY: flangeT, dZ: intSize(m.wallT + 1), col: pal.hull, role: "hull", ringAxis: null
       }));
     }
   }
@@ -943,118 +949,87 @@ function buildNode1ConnectorEntries(size, pal) {
   for (const ax of AXES_6) {
     const [dx, dy, dz] = ax.dir;
     const ringAxis = Math.abs(dx) > 0.5 ? "x" : (Math.abs(dy) > 0.5 ? "y" : "z");
-    const sleeveMid = half - 3.5;
+    const sleeveMid = half - 3.5 * m.scale;
     entries.push(...buildCircularDoorEntries(
       dx * sleeveMid, dy * sleeveMid, dz * sleeveMid,
-      holeR + 0.8, ax.pitch, ax.yaw, 0, pal.hull, "hull", ringAxis, 9
+      holeR + 0.8 * m.scale, ax.pitch, ax.yaw, 0, pal.hull, "hull", ringAxis, Math.max(3, 9 * m.scale), m.wallT
     ));
     entries.push(...buildCircularDoorEntries(
-      dx * (half - 1.0), dy * (half - 1.0), dz * (half - 1.0),
-      holeR + 0.5, ax.pitch, ax.yaw, 0, pal.trim, "ring", ringAxis, WALL_T + 1
+      dx * (half - 1.0 * m.scale), dy * (half - 1.0 * m.scale), dz * (half - 1.0 * m.scale),
+      holeR + 0.5 * m.scale, ax.pitch, ax.yaw, 0, pal.trim, "ring", ringAxis, m.wallT + 1, m.wallT
     ));
     entries.push(...buildCircularDoorEntries(
-      dx * (half - 0.1), dy * (half - 0.1), dz * (half - 0.1),
-      holeR, ax.pitch, ax.yaw, 0, pal.emissive, "emissive", ringAxis, 3
+      dx * (half - 0.1 * m.scale), dy * (half - 0.1 * m.scale), dz * (half - 0.1 * m.scale),
+      holeR, ax.pitch, ax.yaw, 0, pal.emissive, "emissive", ringAxis, Math.max(2, 3 * m.scale), m.wallT
     ));
   }
-
   return entries;
 }
 
-function buildEnclosedWalkwayTrussEntries(length, radius, pal) {
-  const entries = buildPlainTubeEntries(radius, length, pal, { addEmissive: true, addTrimRibs: true, doorR: DOOR_RADIUS });
-  const trussOff = radius + 2.5;
-  const bayCount = Math.max(2, Math.round(length / 26));
+function buildEnclosedWalkwayTrussEntries(length, radius, pal, m) {
+  const entries = buildPlainTubeEntries(radius, length, pal, m, { addEmissive: true, addTrimRibs: true, doorR: m.doorRadius });
+  const trussOff = radius + 2.5 * m.scale;
+  const bayCount = Math.max(2, Math.round(length / (26 * m.scale)));
   const stepZ = length / bayCount;
 
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
       entries.push(Object.freeze({
         lx: sx * (trussOff * 0.72), ly: sy * (trussOff * 0.72), lz: 0,
-        ex: 0, ey: 0, ez: 0, wX: 2, hY: 2, dZ: intSize(length),
+        ex: 0, ey: 0, ez: 0, wX: intSize(2 * m.scale), hY: intSize(2 * m.scale), dZ: intSize(length),
         col: MID_STRUT_RGB, role: "trim", ringAxis: null
       }));
     }
   }
   for (let b = 0; b <= bayCount; b++) {
     const z = -length * 0.5 + b * stepZ;
-    entries.push(Object.freeze({ lx: 0, ly: trussOff * 0.75, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(trussOff * 1.45), hY: 2, dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
-    entries.push(Object.freeze({ lx: 0, ly: -trussOff * 0.75, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(trussOff * 1.45), hY: 2, dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
-    entries.push(Object.freeze({ lx: trussOff * 0.75, ly: 0, lz: z, ex: 0, ey: 0, ez: 0, wX: 2, hY: intSize(trussOff * 1.45), dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
-    entries.push(Object.freeze({ lx: -trussOff * 0.75, ly: 0, lz: z, ex: 0, ey: 0, ez: 0, wX: 2, hY: intSize(trussOff * 1.45), dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: 0, ly: trussOff * 0.75, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(trussOff * 1.45), hY: intSize(2 * m.scale), dZ: intSize(2 * m.scale), col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: 0, ly: -trussOff * 0.75, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(trussOff * 1.45), hY: intSize(2 * m.scale), dZ: intSize(2 * m.scale), col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: trussOff * 0.75, ly: 0, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(2 * m.scale), hY: intSize(trussOff * 1.45), dZ: intSize(2 * m.scale), col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: -trussOff * 0.75, ly: 0, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(2 * m.scale), hY: intSize(trussOff * 1.45), dZ: intSize(2 * m.scale), col: pal.trim, role: "trim", ringAxis: null }));
   }
   return entries;
 }
 
-function buildCupolaEntries(pal) {
-  const entries = [];
-  const baseR = 13;
-  entries.push(...buildPlainTubeEntries(baseR, 12, pal, { addEmissive: false, addTrimRibs: true, doorR: 8 }));
-  const winR = 9.5;
-  const tiltDeg = 28;
-  for (let i = 0; i < 6; i++) {
-    const ang = i * 60;
-    const rad = deg2rad(ang);
-    const rotZ = RotationMath.mat3FromEuler(0, 0, -ang);
-    const tiltX = RotationMath.mat3FromEuler(0, tiltDeg, 0);
-    const winM = RotationMath.multiplyMat3(rotZ, tiltX);
-    const winAng = RotationMath.eulerFromMat3(winM);
-    entries.push(Object.freeze({
-      lx: round2(Math.sin(rad) * winR),
-      ly: round2(Math.cos(rad) * winR),
-      lz: 7.5,
-      ex: winAng.ex, ey: winAng.ey, ez: winAng.ez,
-      wX: 8, hY: 2, dZ: 8, col: pal.glass, role: "glass", ringAxis: null
-    }));
-    const mullionAng = ang + 30;
-    const mRad = deg2rad(mullionAng);
-    const mRotZ = RotationMath.mat3FromEuler(0, 0, -mullionAng);
-    const mM = RotationMath.multiplyMat3(mRotZ, tiltX);
-    const mAng = RotationMath.eulerFromMat3(mM);
-    entries.push(Object.freeze({
-      lx: round2(Math.sin(mRad) * (winR + 0.6)),
-      ly: round2(Math.cos(mRad) * (winR + 0.6)),
-      lz: 7.5,
-      ex: mAng.ex, ey: mAng.ey, ez: mAng.ez,
-      wX: 2, hY: 3, dZ: 9, col: pal.trim, role: "trim", ringAxis: null
-    }));
-  }
-  entries.push(...buildCircularDoorEntries(0, 0, 11.2, 7.2, 0, 0, 0, pal.trim, "ring", "z", 2));
-  entries.push(...buildLayeredCircleEntries(0, 0, 11.2, 6.8, 0, 0, 0, pal.glass, "glass", 2, LAYER_STEP));
+function buildCupolaEntries(pal, m) {
+  const entries = buildPlainTubeEntries(13 * m.scale, 12 * m.scale, pal, m, { addEmissive: false, addTrimRibs: true, doorR: 8 * m.scale });
+  entries.push(...buildConnectorStyleWindowEntries(0, 0, 11.2 * m.scale, 7.2 * m.scale, 0, 0, pal, m, {
+    includeGlass: true, includeEmissiveLip: false, ringDepth: 2, glassDepth: 1
+  }));
   return entries;
 }
 
-function buildAirlockEntries(pal) {
-  const len = 46, r = 11;
-  const entries = buildPlainTubeEntries(r, len, pal, { addEmissive: true, addTrimRibs: true, doorR: 7 });
+function buildAirlockEntries(pal, m) {
+  const r = 11 * m.scale;
+  const entries = buildPlainTubeEntries(r, 46 * m.scale, pal, m, { addEmissive: true, addTrimRibs: true, doorR: 7 * m.scale });
   for (const s of [-1, 1]) {
-    entries.push(Object.freeze({ lx: s * (r + 3.5), ly: 3, lz: -4, ex: 0, ey: 0, ez: 0, wX: 6, hY: 6, dZ: 16, col: pal.trim, role: "trim", ringAxis: null }));
-    entries.push(Object.freeze({ lx: s * (r + 3.5), ly: -3, lz: 4, ex: 0, ey: 0, ez: 0, wX: 6, hY: 6, dZ: 16, col: MID_STRUT_RGB, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: s * (r + 3.5 * m.scale), ly: 3 * m.scale, lz: -4 * m.scale, ex: 0, ey: 0, ez: 0, wX: intSize(6 * m.scale), hY: intSize(6 * m.scale), dZ: intSize(16 * m.scale), col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: s * (r + 3.5 * m.scale), ly: -3 * m.scale, lz: 4 * m.scale, ex: 0, ey: 0, ez: 0, wX: intSize(6 * m.scale), hY: intSize(6 * m.scale), dZ: intSize(16 * m.scale), col: MID_STRUT_RGB, role: "trim", ringAxis: null }));
   }
   return entries;
 }
 
-function buildPMAEntries(pal) {
-  const entries = buildPlainTubeEntries(12, 34, pal, { addEmissive: false, addTrimRibs: false, doorR: 7 });
-  entries.push(...buildCircularDoorEntries(0, 0, 17, 10, 0, 0, 0, DARK_FRAME_RGB, "ring", "z", 4));
-  entries.push(...buildLayeredCircleEntries(0, 0, 17.5, 8.5, 0, 0, 0, DARK_FRAME_RGB, "hull", 3, LAYER_STEP));
+function buildPMAEntries(pal, m) {
+  const entries = buildPlainTubeEntries(12 * m.scale, 34 * m.scale, pal, m, { addEmissive: false, addTrimRibs: false, doorR: 7 * m.scale });
+  entries.push(...buildCircularDoorEntries(0, 0, 17 * m.scale, 10 * m.scale, 0, 0, 0, DARK_FRAME_RGB, "ring", "z", Math.max(2, 4 * m.scale), m.wallT));
+  entries.push(...buildLayeredCircleEntries(0, 0, 17.5 * m.scale, 8.5 * m.scale, 0, 0, 0, DARK_FRAME_RGB, "hull", Math.max(2, 3 * m.scale), m.layerStep));
   return entries;
 }
 
-let pal_ref_hull = 0, pal_ref_trim = 0, pal_ref_glass = 0;
-
-function buildSolidEndCapBp(capR) {
+function buildSolidEndCapBp(capR, pal, m) {
   const glassR = Math.max(3, capR * 0.62);
-  // No solid hull backing behind the glass viewport: outer bezel collar + recessed glass disc only.
   const capEntries = [
-    ...buildLayeredCircleEntries(0, 0, 0.0, capR, 0, 0, 0, pal_ref_hull, "end_cap", 2, LAYER_STEP, glassR),
-    ...buildCircularDoorEntries(0, 0, 1.6, capR, 0, 0, 0, pal_ref_trim, "end_cap_ring", "z", 2),
-    ...buildCircularDoorEntries(0, 0, 3.0, glassR, 0, 0, 0, pal_ref_trim, "ring", "z", 2),
-    ...buildLayeredCircleEntries(0, 0, 3.2, Math.max(2, glassR - 0.8), 0, 0, 0, pal_ref_glass, "glass", 1, LAYER_STEP * 1.15)
+    ...buildLayeredCircleEntries(0, 0, 0, capR, 0, 0, 0, pal.hull, "end_cap", 2, m.layerStep, glassR),
+    ...buildConnectorStyleWindowEntries(0, 0, 2.2 * m.scale, glassR, 0, 0, pal, m, {
+      includeGlass: true, includeEmissiveLip: false, ringDepth: 2, glassDepth: 1
+    })
   ];
   return Object.freeze({
-    name: `solid_end_cap_${Math.round(capR)}`, length: WALL_T, crossSize: capR * 2, radius: capR,
-    localBox: Object.freeze([-capR, capR, -capR, capR, -1.5, 4.0]),
+    name: `solid_end_cap_${Math.round(capR)}`,
+    length: m.wallT,
+    crossSize: capR * 2,
+    radius: capR,
+    localBox: Object.freeze([-capR, capR, -capR, capR, -1.5 * m.scale, 4.0 * m.scale]),
     entries: Object.freeze(capEntries)
   });
 }
@@ -1068,64 +1043,58 @@ function freezeBlueprint(name, length, crossSize, entries) {
   });
 }
 
-function buildStage1Blueprints(walkwayLen, pal) {
-  pal_ref_hull = pal.hull;
-  pal_ref_trim = pal.trim;
-  pal_ref_glass = pal.glass;
+function buildStage1Blueprints(pal, m) {
+  const connectorBp = freezeBlueprint("node1_connector", m.connectorSize, m.connectorSize, buildNode1ConnectorEntries(pal, m));
+  const walkwayBp   = freezeBlueprint("walkway_truss", m.walkwayLen, m.walkwayCross, buildEnclosedWalkwayTrussEntries(m.walkwayLen, m.walkwayR, pal, m));
 
-  const connectorBp = freezeBlueprint("node1_connector", CONNECTOR_SIZE, CONNECTOR_SIZE, buildNode1ConnectorEntries(CONNECTOR_SIZE, pal));
-  const walkwayBp   = freezeBlueprint("walkway_truss", walkwayLen, WALKWAY_CROSS, buildEnclosedWalkwayTrussEntries(walkwayLen, WALKWAY_R, pal));
-
-  const habWinR = 7.5;
   const habWindows = [
-    { side: "px", cy: 0, cz: -BRANCH_LEN * 0.23, radius: habWinR },
-    { side: "px", cy: 0, cz:  BRANCH_LEN * 0.23, radius: habWinR },
-    { side: "nx", cy: 0, cz: -BRANCH_LEN * 0.23, radius: habWinR },
-    { side: "nx", cy: 0, cz:  BRANCH_LEN * 0.23, radius: habWinR },
-    { side: "py", cx: 0, cz: 0,                  radius: habWinR }
+    { side: "px", cy: 0, cz: -m.branchLen * 0.23, radius: 7.5 * m.scale },
+    { side: "px", cy: 0, cz:  m.branchLen * 0.23, radius: 7.5 * m.scale },
+    { side: "nx", cy: 0, cz: -m.branchLen * 0.23, radius: 7.5 * m.scale },
+    { side: "nx", cy: 0, cz:  m.branchLen * 0.23, radius: 7.5 * m.scale },
+    { side: "py", cx: 0, cz: 0,                   radius: 7.5 * m.scale }
   ];
-  const habBp = freezeBlueprint("hab", BRANCH_LEN, WALKWAY_CROSS, buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
-    addEmissive: false, addTrimRibs: true, doorR: DOOR_RADIUS, roundWindows: habWindows
+  const habBp = freezeBlueprint("hab", m.branchLen, m.walkwayCross, buildPlainTubeEntries(m.walkwayR, m.branchLen, pal, m, {
+    addEmissive: false, addTrimRibs: true, doorR: m.doorRadius, roundWindows: habWindows
   }));
 
-  const sciWinR = 8.0;
   const sciWindows = [
-    { side: "px", cy: 0, cz: 0,                  radius: sciWinR },
-    { side: "nx", cy: 0, cz: 0,                  radius: sciWinR },
-    { side: "py", cx: 0, cz: -BRANCH_LEN * 0.22, radius: 7.0 },
-    { side: "py", cx: 0, cz:  BRANCH_LEN * 0.22, radius: 7.0 }
+    { side: "px", cy: 0, cz: 0,                   radius: 8.0 * m.scale },
+    { side: "nx", cy: 0, cz: 0,                   radius: 8.0 * m.scale },
+    { side: "py", cx: 0, cz: -m.branchLen * 0.22, radius: 7.0 * m.scale },
+    { side: "py", cx: 0, cz:  m.branchLen * 0.22, radius: 7.0 * m.scale }
   ];
-  const scienceBp = freezeBlueprint("science", BRANCH_LEN, WALKWAY_CROSS, buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
-    addEmissive: true, addTrimRibs: true, doorR: DOOR_RADIUS, roundWindows: sciWindows
+  const scienceBp = freezeBlueprint("science", m.branchLen, m.walkwayCross, buildPlainTubeEntries(m.walkwayR, m.branchLen, pal, m, {
+    addEmissive: true, addTrimRibs: true, doorR: m.doorRadius, roundWindows: sciWindows
   }));
 
-  const shaftBp   = freezeBlueprint("shaft", SHAFT_H, SHAFT_R * 2, buildPlainTubeEntries(SHAFT_R, SHAFT_H, pal, { addEmissive: true, addTrimRibs: true, doorR: 9 }));
-  const cupolaBp  = freezeBlueprint("cupola", 24, 26, buildCupolaEntries(pal));
-  const airlockBp = freezeBlueprint("airlock", 46, 30, buildAirlockEntries(pal));
-  const pmaBp     = freezeBlueprint("pma", 34, 24, buildPMAEntries(pal));
+  const shaftBp   = freezeBlueprint("shaft", m.shaftH, m.shaftR * 2, buildPlainTubeEntries(m.shaftR, m.shaftH, pal, m, { addEmissive: true, addTrimRibs: true, doorR: 9 * m.scale }));
+  const cupolaBp  = freezeBlueprint("cupola", 24 * m.scale, 26 * m.scale, buildCupolaEntries(pal, m));
+  const airlockBp = freezeBlueprint("airlock", 46 * m.scale, 30 * m.scale, buildAirlockEntries(pal, m));
+  const pmaBp     = freezeBlueprint("pma", 34 * m.scale, 24 * m.scale, buildPMAEntries(pal, m));
 
   function buildSolarPanelBlueprint(spanX, chordZ, supportLen, mode, gold) {
     const entries = [];
     const panelCol = gold ? SOLAR_GOLD_RGB : SOLAR_BLUE_RGB;
     const cellCol  = gold ? SOLAR_CELL_GOLD : SOLAR_CELL_BLUE;
-    const spanInt = intSize(spanX), chordInt = intSize(chordZ), supInt = intSize(supportLen);
-    const halfSpan = spanInt * 0.5, zSpread = intSize(chordInt * 0.82), yokeLen = intSize(zSpread * 2 + 10);
-    const armStartX = 8, armCenterX = armStartX + halfSpan;
+    const spanInt = intSize(spanX * m.scale), chordInt = intSize(chordZ * m.scale), supInt = intSize(supportLen * m.scale);
+    const halfSpan = spanInt * 0.5, zSpread = intSize(chordInt * 0.82), yokeLen = intSize(zSpread * 2 + 10 * m.scale);
+    const armStartX = 8 * m.scale, armCenterX = armStartX + halfSpan;
     const isDown = mode === "vert_down";
-    const hullY = isDown ? -(WALKWAY_R + WALL_T * 0.5) : (WALKWAY_R + WALL_T * 0.5);
+    const hullY = isDown ? -(m.walkwayR + m.wallT * 0.5) : (m.walkwayR + m.wallT * 0.5);
     const dirY = isDown ? -1 : 1;
     const pivotY = hullY + dirY * supInt;
 
-    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * 2.0, lz: 0, ex: 0, ey: 0, ez: 0, wX: 18, hY: 4, dZ: 18, col: MID_STRUT_RGB, role: "solar" }));
-    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * 5.0, lz: 0, ex: 0, ey: 0, ez: 0, wX: 11, hY: 3, dZ: 11, col: COPPER_RGB, role: "solar" }));
-    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * (supInt * 0.5), lz: 0, ex: 0, ey: 0, ez: 0, wX: 5, hY: supInt, dZ: 5, col: DARK_FRAME_RGB, role: "solar" }));
-    entries.push(Object.freeze({ lx: 0, ly: pivotY, lz: 0, ex: 0, ey: 0, ez: 0, wX: 12, hY: 7, dZ: 12, col: MID_STRUT_RGB, role: "solar" }));
-    entries.push(Object.freeze({ lx: 0, ly: pivotY, lz: 0, ex: 0, ey: 0, ez: 0, wX: 5, hY: 4, dZ: yokeLen, col: DARK_FRAME_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * 2.0 * m.scale, lz: 0, ex: 0, ey: 0, ez: 0, wX: intSize(18 * m.scale), hY: intSize(4 * m.scale), dZ: intSize(18 * m.scale), col: MID_STRUT_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * 5.0 * m.scale, lz: 0, ex: 0, ey: 0, ez: 0, wX: intSize(11 * m.scale), hY: intSize(3 * m.scale), dZ: intSize(11 * m.scale), col: COPPER_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * (supInt * 0.5), lz: 0, ex: 0, ey: 0, ez: 0, wX: intSize(5 * m.scale), hY: supInt, dZ: intSize(5 * m.scale), col: DARK_FRAME_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: pivotY, lz: 0, ex: 0, ey: 0, ez: 0, wX: intSize(12 * m.scale), hY: intSize(7 * m.scale), dZ: intSize(12 * m.scale), col: MID_STRUT_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: pivotY, lz: 0, ex: 0, ey: 0, ez: 0, wX: intSize(5 * m.scale), hY: intSize(4 * m.scale), dZ: yokeLen, col: DARK_FRAME_RGB, role: "solar" }));
 
     for (const zOff of [-zSpread, zSpread]) {
-      entries.push(Object.freeze({ lx: 3.0, ly: pivotY, lz: zOff, ex: 0, ey: 0, ez: 0, wX: 8, hY: 6, dZ: 6, col: DARK_FRAME_RGB, role: "solar" }));
+      entries.push(Object.freeze({ lx: 3.0 * m.scale, ly: pivotY, lz: zOff, ex: 0, ey: 0, ez: 0, wX: intSize(8 * m.scale), hY: intSize(6 * m.scale), dZ: intSize(6 * m.scale), col: DARK_FRAME_RGB, role: "solar" }));
       if (mode === "blade") {
-        const bladeH = 46, bladeSpan = intSize(spanInt * 0.78), bladeCenterX = armStartX + bladeSpan * 0.5;
+        const bladeH = intSize(46 * m.scale), bladeSpan = intSize(spanInt * 0.78), bladeCenterX = armStartX + bladeSpan * 0.5;
         entries.push(Object.freeze({ lx: bladeCenterX, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: bladeSpan, hY: bladeH, dZ: 2, col: panelCol, role: "solar" }));
         entries.push(Object.freeze({ lx: bladeCenterX, ly: pivotY + dirY * (bladeH + 1), lz: zOff, ex: 0, ey: 0, ez: 0, wX: bladeSpan, hY: 2, dZ: 4, col: DARK_FRAME_RGB, role: "solar" }));
         entries.push(Object.freeze({ lx: bladeCenterX, ly: pivotY + dirY * 0.5, lz: zOff, ex: 0, ey: 0, ez: 0, wX: bladeSpan, hY: 2, dZ: 4, col: DARK_FRAME_RGB, role: "solar" }));
@@ -1133,25 +1102,25 @@ function buildStage1Blueprints(walkwayLen, pal) {
           entries.push(Object.freeze({ lx: armStartX + bladeSpan * ribFrac, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: 2, hY: intSize(bladeH + 1), dZ: 4, col: DARK_FRAME_RGB, role: "solar" }));
         }
         for (const cellFrac of [0.32, 0.58, 0.82]) {
-          entries.push(Object.freeze({ lx: armStartX + bladeSpan * cellFrac, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: 5, hY: intSize(bladeH * 0.75), dZ: 4, col: cellCol, role: "solar" }));
+          entries.push(Object.freeze({ lx: armStartX + bladeSpan * cellFrac, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: intSize(5 * m.scale), hY: intSize(bladeH * 0.75), dZ: 4, col: cellCol, role: "solar" }));
         }
       } else {
         entries.push(Object.freeze({ lx: armCenterX, ly: pivotY, lz: zOff, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: chordInt, col: panelCol, role: "solar" }));
-        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.3, lz: zOff - chordInt * 0.48, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: 2, col: DARK_FRAME_RGB, role: "solar" }));
-        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.3, lz: zOff + chordInt * 0.48, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: 2, col: DARK_FRAME_RGB, role: "solar" }));
+        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.3 * m.scale, lz: zOff - chordInt * 0.48, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: 2, col: DARK_FRAME_RGB, role: "solar" }));
+        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.3 * m.scale, lz: zOff + chordInt * 0.48, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: 2, col: DARK_FRAME_RGB, role: "solar" }));
         for (const ribFrac of [0.18, 0.42, 0.66, 0.9]) {
-          entries.push(Object.freeze({ lx: armStartX + spanInt * ribFrac, ly: pivotY + dirY * 1.1, lz: zOff, ex: 0, ey: 0, ez: 0, wX: 2, hY: 2, dZ: intSize(chordInt + 2), col: DARK_FRAME_RGB, role: "solar" }));
+          entries.push(Object.freeze({ lx: armStartX + spanInt * ribFrac, ly: pivotY + dirY * 1.1 * m.scale, lz: zOff, ex: 0, ey: 0, ez: 0, wX: 2, hY: 2, dZ: intSize(chordInt + 2), col: DARK_FRAME_RGB, role: "solar" }));
         }
         for (const zBand of [-0.24, 0.24]) {
-          entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.4, lz: zOff + chordInt * zBand, ex: 0, ey: 0, ez: 0, wX: intSize(spanInt * 0.86), hY: 1, dZ: intSize(chordInt * 0.24), col: cellCol, role: "solar" }));
+          entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.4 * m.scale, lz: zOff + chordInt * zBand, ex: 0, ey: 0, ez: 0, wX: intSize(spanInt * 0.86), hY: 1, dZ: intSize(chordInt * 0.24), col: cellCol, role: "solar" }));
         }
       }
     }
 
-    const maxZ = zSpread + chordInt * 0.5 + 4, bladeExt = mode === "blade" ? 48 : 8;
+    const maxZ = zSpread + chordInt * 0.5 + 4 * m.scale, bladeExt = (mode === "blade" ? 48 : 8) * m.scale;
     return Object.freeze({
       name: `solar_panel_${mode}_${gold ? "orange" : "blue"}`,
-      localBox: Object.freeze([-8, armStartX + spanInt + 6, Math.min(hullY, pivotY - (isDown ? bladeExt : 8)), Math.max(hullY, pivotY + (isDown ? 8 : bladeExt)), -maxZ, maxZ]),
+      localBox: Object.freeze([-8 * m.scale, armStartX + spanInt + 6 * m.scale, Math.min(hullY, pivotY - (isDown ? bladeExt : 8 * m.scale)), Math.max(hullY, pivotY + (isDown ? 8 * m.scale : bladeExt)), -maxZ, maxZ]),
       entries: Object.freeze(entries)
     });
   }
@@ -1165,8 +1134,8 @@ function buildStage1Blueprints(walkwayLen, pal) {
     cupola: cupolaBp,
     airlock: airlockBp,
     pma: pmaBp,
-    end_cap_connector: buildSolidEndCapBp(DOOR_RADIUS + 2.0),
-    end_cap_module: buildSolidEndCapBp(WALKWAY_R + 0.5),
+    end_cap_connector: buildSolidEndCapBp(m.doorRadius + 2.0 * m.scale, pal, m),
+    end_cap_module: buildSolidEndCapBp(m.walkwayR + 0.5 * m.scale, pal, m),
     solar: Object.freeze({
       horiz_orange: buildSolarPanelBlueprint(92, 24, 34, "horiz", true),
       horiz_blue:   buildSolarPanelBlueprint(92, 24, 34, "horiz", false),
@@ -1181,11 +1150,12 @@ function buildStage1Blueprints(walkwayLen, pal) {
 // ============================================================================
 // STAGE 2: TRUE 6-AXIS NODE 1 PLANNER WITH PER-MODULE CAPS
 // ============================================================================
-function planStationLayoutStage2(blueprints, params) {
+function planStationLayoutStage2(blueprints, params, m) {
   const { trussBays, seed, regenIndex, randomize, jitter, clearance } = params;
   const sNum = Math.trunc(seed) || 1;
   const rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
-  const baseY = FLOOR_Y + CONNECTOR_R;
+  const baseY = m.floorY + m.connectorR;
+  const scaledClearance = clearance * m.scale;
 
   const placedPlan = [];
   const simBoxes = [];
@@ -1196,7 +1166,6 @@ function planStationLayoutStage2(blueprints, params) {
 
   let nextId = 1, skipped = 0, shaftBranches = 0;
   let posX = 0, negX = 0, posY = 0, negY = 0, posZ = 0, negZ = 0;
-
   const verticalBias = randomize ? (seedMath(sNum, rIdx, 3, 7) < 0.45) : false;
 
   function canUseModule(type) {
@@ -1206,7 +1175,7 @@ function planStationLayoutStage2(blueprints, params) {
 
   function tryCommit(bp, wx, wy, wz, yaw, pitch, roll, tag) {
     const box = RotationMath.transformBox(bp.localBox, wx, wy, wz, yaw, pitch, roll);
-    if (simBoxes.some(existing => boxesOverlap3D(box, existing, clearance))) {
+    if (simBoxes.some(existing => boxesOverlap3D(box, existing, scaledClearance))) {
       skipped++;
       return null;
     }
@@ -1228,7 +1197,7 @@ function planStationLayoutStage2(blueprints, params) {
     const ax = AXES_6.find(a => a.id === axisId);
     if (!ax || conn.used.has(axisId)) return null;
     const [dx, dy, dz] = ax.dir;
-    const dist = CONNECTOR_R + bp.length * 0.5;
+    const dist = m.connectorR + bp.length * 0.5;
     const node = tryCommit(bp, conn.wx + dx * dist, conn.wy + dy * dist, conn.wz + dz * dist, yawOverride ?? ax.yaw, ax.pitch, 0, tag);
     if (!node) return null;
     conn.used.add(axisId);
@@ -1238,9 +1207,9 @@ function planStationLayoutStage2(blueprints, params) {
     else if (axisId === "pz") posZ++; else if (axisId === "nz") negZ++;
     return {
       node,
-      endX: conn.wx + dx * (CONNECTOR_R + bp.length),
-      endY: conn.wy + dy * (CONNECTOR_R + bp.length),
-      endZ: conn.wz + dz * (CONNECTOR_R + bp.length),
+      endX: conn.wx + dx * (m.connectorR + bp.length),
+      endY: conn.wy + dy * (m.connectorR + bp.length),
+      endZ: conn.wz + dz * (m.connectorR + bp.length),
       ax
     };
   }
@@ -1271,7 +1240,7 @@ function planStationLayoutStage2(blueprints, params) {
       else shaftBranches++;
 
       const [dx, dy, dz] = linkRes.ax.dir;
-      const nextConn = addConnector(linkRes.endX + dx * CONNECTOR_R, linkRes.endY + dy * CONNECTOR_R, linkRes.endZ + dz * CONNECTOR_R, "node1_spine");
+      const nextConn = addConnector(linkRes.endX + dx * m.connectorR, linkRes.endY + dy * m.connectorR, linkRes.endZ + dz * m.connectorR, "node1_spine");
       if (!nextConn) {
         openPorts.push({ wx: linkRes.endX, wy: linkRes.endY, wz: linkRes.endZ, yaw: linkRes.ax.yaw, pitch: linkRes.ax.pitch, isConnector: false });
         break;
@@ -1316,9 +1285,9 @@ function planStationLayoutStage2(blueprints, params) {
       if (conn.used.has(ax.id)) continue;
       const [dx, dy, dz] = ax.dir;
       openPorts.push({
-        wx: round2(conn.wx + dx * CONNECTOR_R),
-        wy: round2(conn.wy + dy * CONNECTOR_R),
-        wz: round2(conn.wz + dz * CONNECTOR_R),
+        wx: round2(conn.wx + dx * m.connectorR),
+        wy: round2(conn.wy + dy * m.connectorR),
+        wz: round2(conn.wz + dz * m.connectorR),
         yaw: ax.yaw, pitch: ax.pitch, isConnector: true
       });
       unusedConnAxes++;
@@ -1353,14 +1322,14 @@ function verifyCircleNeighborsStage6(prims) {
   return { checkedRings, realignedRings };
 }
 
-function runEndCapPassStage5(prims, blueprints, openPorts, simBoxes, capUnused) {
+function runEndCapPassStage5(prims, blueprints, openPorts, simBoxes, capUnused, m) {
   let capsCount = 0;
   const capBoxes = [];
   if (!capUnused) return { capsCount, capBoxes };
   for (const p of openPorts) {
     const capBp = p.isConnector ? blueprints.end_cap_connector : blueprints.end_cap_module;
     const cBox = RotationMath.transformBox(capBp.localBox, p.wx, p.wy, p.wz, p.yaw, p.pitch || 0, 0);
-    if (capBoxes.some(b => boxesOverlap3D(cBox, b, -0.5))) continue;
+    if (capBoxes.some(b => boxesOverlap3D(cBox, b, -0.5 * m.scale))) continue;
     for (const entry of capBp.entries) {
       prims.push(RotationMath.transformEntry(entry, p.wx, p.wy, p.wz, p.yaw, p.pitch || 0, 0, { moduleType: "end_cap" }));
     }
@@ -1369,10 +1338,11 @@ function runEndCapPassStage5(prims, blueprints, openPorts, simBoxes, capUnused) 
   return { capsCount, capBoxes };
 }
 
-function runSolarPanelPassStage7(prims, blueprints, solarAnchors, simBoxes, params) {
+function runSolarPanelPassStage7(prims, blueprints, solarAnchors, simBoxes, params, m) {
   const { solarPairs, seed, regenIndex, randomize, jitter, clearance } = params;
   const sNum = Math.trunc(seed) || 1, rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
   const target = Math.max(2, Math.round(solarPairs * 2));
+  const scaledClearance = clearance * m.scale;
   const yawAxes = [0, 90, 180, 270], modes = ["horiz", "blade", "vert_down"];
   let solarPlaced = 0, solarSkipped = 0;
   for (let w = 0; w < target && solarAnchors.length > 0; w++) {
@@ -1385,7 +1355,7 @@ function runSolarPanelPassStage7(prims, blueprints, solarAnchors, simBoxes, para
     for (let attempt = 0; attempt < 4; attempt++) {
       const yaw = yawAxes[(startYawIdx + attempt) % 4] + (jitter ? (seedMath(sNum, rIdx, 200 + w, 179) * 2 - 1) * jitter : 0);
       const wingBox = RotationMath.transformBox(solarBp.localBox, anchor.wx, anchor.wy, anchor.wz, yaw, 0, 0);
-      if (!simBoxes.some(b => boxesOverlap3D(wingBox, b, clearance))) {
+      if (!simBoxes.some(b => boxesOverlap3D(wingBox, b, scaledClearance))) {
         for (const entry of solarBp.entries) {
           prims.push(RotationMath.transformEntry(entry, anchor.wx, anchor.wy, anchor.wz, yaw, 0, 0, { moduleType: "solar" }));
         }
@@ -1397,15 +1367,15 @@ function runSolarPanelPassStage7(prims, blueprints, solarAnchors, simBoxes, para
   return { solarPlaced, solarSkipped };
 }
 
-function resolveZFightingStage8(prims) {
+function resolveZFightingStage8(prims, m) {
   let fixedCount = 0;
-  const cellSize = 48;
+  const cellSize = 48 * m.scale;
   const grid = new Map();
   const baseLen = prims.length;
   const boxes = prims.map(p => RotationMath.primAABB(p));
   const patches = [];
   const patchedPairs = new Set();
-  const patchStep = Math.max(0.35, ZFIGHT_STEP * 3.5);
+  const patchStep = Math.max(0.35, m.zfightStep * 3.5);
 
   function getCellKeys(box) {
     const keys = [];
@@ -1431,12 +1401,8 @@ function resolveZFightingStage8(prims) {
     const src = prims[i];
     const metaA = src._meta || {};
     if (
-      metaA.role === "hull" ||
-      metaA.role === "trim" ||
-      metaA.role === "emissive" ||
-      metaA.role === "ring" ||
-      metaA.role === "glass" ||
-      metaA.role === "end_cap_ring" ||
+      metaA.role === "hull" || metaA.role === "trim" || metaA.role === "emissive" ||
+      metaA.role === "ring" || metaA.role === "glass" || metaA.role === "end_cap_ring" ||
       metaA.role === "solar"
     ) continue;
 
@@ -1455,23 +1421,19 @@ function resolveZFightingStage8(prims) {
         const metaB = other._meta || {};
         if (metaA.moduleId !== -1 && metaA.moduleId === metaB.moduleId) continue;
         if (src.rgb255 === other.rgb255) continue;
-        if (
-          Math.abs(src.ex - other.ex) > 0.25 ||
-          Math.abs(src.ey - other.ey) > 0.25 ||
-          Math.abs(src.ez - other.ez) > 0.25
-        ) continue;
+        if (Math.abs(src.ex - other.ex) > 0.25 || Math.abs(src.ey - other.ey) > 0.25 || Math.abs(src.ez - other.ez) > 0.25) continue;
 
         const b = boxes[j];
         const xMin = Math.max(a[0], b[0]), xMax = Math.min(a[1], b[1]);
         const yMin = Math.max(a[2], b[2]), yMax = Math.min(a[3], b[3]);
         const zMin = Math.max(a[4], b[4]), zMax = Math.min(a[5], b[5]);
         const ox = xMax - xMin, oy = yMax - yMin, oz = zMax - zMin;
-        if (ox < 1.5 || oy < 1.5 || oz < 1.5) continue;
+        if (ox < 1.5 * m.scale || oy < 1.5 * m.scale || oz < 1.5 * m.scale) continue;
 
         let axIdx = 0, minSpan = ox, faceArea = oy * oz;
         if (oy < minSpan) { axIdx = 1; minSpan = oy; faceArea = ox * oz; }
         if (oz < minSpan) { axIdx = 2; minSpan = oz; faceArea = ox * oy; }
-        if (minSpan > 1.2 || faceArea < 16.0) continue;
+        if (minSpan > 1.2 * m.scale || faceArea < 16.0 * m.scale * m.scale) continue;
 
         const pairKey = `${j}:${i}:${axIdx}`;
         if (patchedPairs.has(pairKey)) continue;
@@ -1480,15 +1442,13 @@ function resolveZFightingStage8(prims) {
         const srcCenter = [src.px, src.py, src.pz];
         const otherCenter = [other.px, other.py, other.pz];
         const sign = srcCenter[axIdx] >= otherCenter[axIdx] ? 1 : -1;
-
         const [srcW, srcH, srcD] = RotationMath.decodeSize(src.sizeI);
+
         patches.push({
           px: round2(src.px + (axIdx === 0 ? sign * patchStep : 0)),
           py: round2(src.py + (axIdx === 1 ? sign * patchStep : 0)),
           pz: round2(src.pz + (axIdx === 2 ? sign * patchStep : 0)),
-          ex: src.ex,
-          ey: src.ey,
-          ez: src.ez,
+          ex: src.ex, ey: src.ey, ez: src.ez,
           sizeI: RotationMath.encodeSize(srcW, srcH, srcD),
           rgb255: src.rgb255,
           _meta: { role: "zfight_patch", moduleId: metaA.moduleId ?? -1, moduleType: "zfight_patch", ringAxis: null }
@@ -1504,32 +1464,15 @@ function resolveZFightingStage8(prims) {
   return fixedCount;
 }
 
-function applyBuildScale(cleanPrims, scale) {
-  const s = Number(scale);
-  if (!Number.isFinite(s) || s <= 0) throw new Error("Build scale must be greater than 0.");
-  let clampedPrims = 0;
-  const scaledPrims = cleanPrims.map(p => {
-    const [wX, hY, dZ] = RotationMath.decodeSize(p.sizeI);
-    const sw = wX * s, sh = hY * s, sd = dZ * s;
-    if (sw > 255 || sh > 255 || sd > 255) clampedPrims++;
-    return {
-      ...p,
-      px: round2(p.px * s),
-      py: round2(p.py * s),
-      pz: round2(p.pz * s),
-      sizeI: RotationMath.encodeSize(sw, sh, sd)
-    };
-  });
-  return { scaledPrims, clampedPrims };
-}
-
 function auditEffectAlphas(cleanPrims, pal) {
   const allowed = new Set([
     pal.expectedAlphas.hull,
     pal.expectedAlphas.trim,
     pal.expectedAlphas.emissive,
     pal.expectedAlphas.glass,
-    EFFECT_ALPHA.standard
+    EFFECT_ALPHA.standard,
+    EFFECT_ALPHA.smooth,
+    EFFECT_ALPHA.water
   ]);
   const counts = {};
   let mismatches = 0;
@@ -1546,39 +1489,38 @@ function generateStationData(params) {
   if (!Number.isFinite(trussBays) || trussBays < 1 || trussBays > 16) throw new Error("Connector spans must be between 1 and 16.");
   if (!Number.isFinite(solarPairs) || solarPairs < 0.5 || solarPairs > 12) throw new Error("Solar panel pairs must be between 0.5 and 12.");
   if (!Number.isFinite(clearance) || !Number.isFinite(jitter) || !Number.isFinite(seed)) throw new Error("Numeric parameters must be valid numbers.");
-  if (!Number.isFinite(buildScale) || buildScale < 0.25 || buildScale > 3.0) throw new Error("Build scale must be between 0.25 and 3.0.");
 
   const pal = getPalette();
   const sNum = Math.trunc(seed) || 1, rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
-  const walkwayLen = Math.max(76, Math.min(112, Math.round(92 + (seedMath(sNum, rIdx, 1, 2) - 0.5) * 24)));
+  const baseWalkwayLen = Math.max(76, Math.min(112, Math.round(92 + (seedMath(sNum, rIdx, 1, 2) - 0.5) * 24)));
+  const metrics = createScaledMetrics(buildScale, baseWalkwayLen);
 
-  const blueprints = buildStage1Blueprints(walkwayLen, pal);
-  const layout = planStationLayoutStage2(blueprints, params);
+  const blueprints = buildStage1Blueprints(pal, metrics);
+  const layout = planStationLayoutStage2(blueprints, params, metrics);
   const prims = executeRotationPassStage4(layout.placedPlan);
   const structCount = prims.length;
-  const capRes = runEndCapPassStage5(prims, blueprints, layout.openPorts, layout.simBoxes, capUnused);
+  const capRes = runEndCapPassStage5(prims, blueprints, layout.openPorts, layout.simBoxes, capUnused, metrics);
   const capCount = prims.length - structCount;
   const ringCheck = verifyCircleNeighborsStage6(prims);
-  const solarRes = runSolarPanelPassStage7(prims, blueprints, layout.solarAnchors, layout.simBoxes, params);
+  const solarRes = runSolarPanelPassStage7(prims, blueprints, layout.solarAnchors, layout.simBoxes, params, metrics);
   const solarCount = prims.length - structCount - capCount;
-  const zFightFixed = resolveZFightingStage8(prims);
+  const zFightFixed = resolveZFightingStage8(prims, metrics);
   const patchCount = prims.length - structCount - capCount - solarCount;
 
-  const rawPrims = prims.map(({ _meta, ...rest }) => rest);
-  const { scaledPrims, clampedPrims } = applyBuildScale(rawPrims, buildScale);
+  const cleanPrims = prims.map(({ _meta, ...rest }) => rest);
   const verifiedCounts = [structCount, capCount, solarCount + patchCount];
-  if (verifiedCounts[0] + verifiedCounts[1] + verifiedCounts[2] !== scaledPrims.length) {
+  if (verifiedCounts[0] + verifiedCounts[1] + verifiedCounts[2] !== cleanPrims.length) {
     throw new Error("Export count mismatch between primCounts and primData.length.");
   }
 
-  const alphaAudit = auditEffectAlphas(scaledPrims, pal);
+  const alphaAudit = auditEffectAlphas(cleanPrims, pal);
   if (alphaAudit.mismatches > 0) {
     throw new Error(`Exported ${alphaAudit.mismatches} primitives with unexpected effect alpha bytes.`);
   }
 
   return {
-    mccd: { version: "0.248c", localPath: null, downloadURL: null, textureURL: null, stageURL: "", primCounts: verifiedCounts, primData: scaledPrims, scale: buildScale },
-    meta: { total: scaledPrims.length, primCounts: verifiedCounts, buildScale, clampedPrims, ...layout.stats, capsCount: capRes.capsCount, solarPlaced: solarRes.solarPlaced, skipped: layout.stats.skipped + solarRes.solarSkipped, checkedRings: ringCheck.checkedRings, realignedRings: ringCheck.realignedRings, zFightFixed }
+    mccd: { version: "0.248c", localPath: null, downloadURL: null, textureURL: null, stageURL: "", primCounts: verifiedCounts, primData: cleanPrims, scale: 0 },
+    meta: { total: cleanPrims.length, primCounts: verifiedCounts, buildScale: metrics.scale, ...layout.stats, capsCount: capRes.capsCount, solarPlaced: solarRes.solarPlaced, skipped: layout.stats.skipped + solarRes.solarSkipped, checkedRings: ringCheck.checkedRings, realignedRings: ringCheck.realignedRings, zFightFixed }
   };
 }
 
@@ -1696,10 +1638,9 @@ function regenerate(mode = "regen") {
     buildRenderCache(currentResult.mccd.primData);
     const m = currentResult.meta, mc = m.modCounts;
     const sizeLabel = formatByteSize(m.total * 84 + 160);
-    const clampNote = m.clampedPrims > 0 ? ` &nbsp;|&nbsp; <span style="color:#fbbf24;">Clamped:${m.clampedPrims}</span>` : "";
     document.getElementById("primBadge").textContent = `${m.total} primitives (~${sizeLabel})`;
     document.getElementById("statsBox").innerHTML =
-      `<strong>Seed:</strong> ${Math.trunc(params.seed)} (iter #${params.regenIndex}) &nbsp;|&nbsp; <strong>Scale:</strong> ${m.buildScale.toFixed(2)}x${clampNote}<br>` +
+      `<strong>Seed:</strong> ${Math.trunc(params.seed)} (iter #${params.regenIndex}) &nbsp;|&nbsp; <strong>Scale:</strong> ${m.buildScale.toFixed(2)}x (hdr: 0)<br>` +
       `<strong>Bias:</strong> ${m.verticalBias ? "Vertical" : "Horizontal"} &nbsp;|&nbsp; <strong>Node 1 Hubs:</strong> ${m.connectorCount} &nbsp;|&nbsp; <strong>Caps:</strong> ${m.capsCount}<br>` +
       `<strong>6-Axis:</strong> +X:${m.posX} -X:${m.negX} +Y:${m.posY} -Y:${m.negY} +Z:${m.posZ} -Z:${m.negZ}<br>` +
       `<strong>Capped Modules:</strong> Hab:${mc.hab}/${MODULE_CAPS.hab} Sci:${mc.science}/${MODULE_CAPS.science} Cup:${mc.cupola}/${MODULE_CAPS.cupola} Air:${mc.airlock}/${MODULE_CAPS.airlock} PMA:${mc.pma}/${MODULE_CAPS.pma}<br>` +
@@ -1727,43 +1668,30 @@ document.getElementById("editorPicker").addEventListener("input", e => {
   if (!activeSlot) return;
   const rgb = parseHexRgb(e.target.value);
   if (!rgb) return;
-  colorState[activeSlot].r = rgb.r;
-  colorState[activeSlot].g = rgb.g;
-  colorState[activeSlot].b = rgb.b;
-  document.getElementById("editorR").value = rgb.r;
-  document.getElementById("editorG").value = rgb.g;
-  document.getElementById("editorB").value = rgb.b;
+  colorState[activeSlot].r = rgb.r; colorState[activeSlot].g = rgb.g; colorState[activeSlot].b = rgb.b;
+  document.getElementById("editorR").value = rgb.r; document.getElementById("editorG").value = rgb.g; document.getElementById("editorB").value = rgb.b;
   document.getElementById("editorHex").value = toHexRgb(rgb.r, rgb.g, rgb.b);
-  refreshSwatches();
-  scheduleSmoothRegenerate();
+  refreshSwatches(); scheduleSmoothRegenerate();
 });
 
 document.getElementById("editorHex").addEventListener("input", e => {
   if (!activeSlot) return;
   const rgb = parseHexRgb(e.target.value);
   if (!rgb) return;
-  colorState[activeSlot].r = rgb.r;
-  colorState[activeSlot].g = rgb.g;
-  colorState[activeSlot].b = rgb.b;
+  colorState[activeSlot].r = rgb.r; colorState[activeSlot].g = rgb.g; colorState[activeSlot].b = rgb.b;
   const hex = toHexRgb(rgb.r, rgb.g, rgb.b);
-  document.getElementById("editorR").value = rgb.r;
-  document.getElementById("editorG").value = rgb.g;
-  document.getElementById("editorB").value = rgb.b;
+  document.getElementById("editorR").value = rgb.r; document.getElementById("editorG").value = rgb.g; document.getElementById("editorB").value = rgb.b;
   document.getElementById("editorPicker").value = hex;
-  refreshSwatches();
-  scheduleSmoothRegenerate();
+  refreshSwatches(); scheduleSmoothRegenerate();
 });
 
 for (const [elId, ch] of [["editorR", "r"], ["editorG", "g"], ["editorB", "b"]]) {
   document.getElementById(elId).addEventListener("input", e => {
     if (!activeSlot) return;
     colorState[activeSlot][ch] = clampByte(e.target.value);
-    const c = colorState[activeSlot];
-    const hex = toHexRgb(c.r, c.g, c.b);
-    document.getElementById("editorPicker").value = hex;
-    document.getElementById("editorHex").value = hex;
-    refreshSwatches();
-    scheduleSmoothRegenerate();
+    const c = colorState[activeSlot], hex = toHexRgb(c.r, c.g, c.b);
+    document.getElementById("editorPicker").value = hex; document.getElementById("editorHex").value = hex;
+    refreshSwatches(); scheduleSmoothRegenerate();
   });
 }
 
@@ -1775,11 +1703,8 @@ document.getElementById("editorEffect").addEventListener("change", e => {
 
 document.addEventListener("mousedown", e => {
   if (!activeSlot) return;
-  const editor = document.getElementById("colorEditor");
-  const grid = document.getElementById("colorGrid");
-  if (!editor.contains(e.target) && !grid.contains(e.target)) {
-    closeColorEditor();
-  }
+  const editor = document.getElementById("colorEditor"), grid = document.getElementById("colorGrid");
+  if (!editor.contains(e.target) && !grid.contains(e.target)) closeColorEditor();
 });
 
 document.addEventListener("keydown", e => {
