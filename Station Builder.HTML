@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MachineCraft Space Station Builder</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-hover: #0ea5e9;
+    --success: #22c55e;
+    --error: #f87171;
+  }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .sidebar {
+    width: 390px;
+    flex-shrink: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    overflow-y: auto;
+  }
+  h1 { font-size: 1.1rem; margin: 0; color: var(--accent); }
+  .subtitle { font-size: 0.78rem; color: var(--muted); margin-top: -3px; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field-row { display: flex; gap: 8px; align-items: center; }
+  .color-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+  }
+  .color-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: center;
+  }
+  .color-item span { font-size: 0.75rem; color: var(--muted); }
+  .color-swatch {
+    width: 100%;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    padding: 0;
+    transition: border-color 0.15s;
+  }
+  .color-swatch.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  }
+  .color-editor {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    background: #0f172a;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: 9px;
+  }
+  .color-editor.open { display: flex; }
+  .color-editor-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.78rem;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .color-editor-close {
+    background: transparent;
+    color: var(--muted);
+    padding: 2px 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  .color-editor-close:hover { background: #1e293b; color: var(--text); }
+  .editor-row {
+    display: grid;
+    grid-template-columns: 44px repeat(3, 1fr);
+    gap: 6px;
+    align-items: center;
+  }
+  .editor-row-hex {
+    display: grid;
+    grid-template-columns: 1fr 115px;
+    gap: 6px;
+    align-items: center;
+  }
+  input[type="color"] {
+    width: 100%;
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: #1e293b;
+    cursor: pointer;
+    padding: 1px;
+  }
+  select {
+    background: #1e293b;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 5px 6px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    width: 100%;
+  }
+  label { font-size: 0.8rem; color: var(--muted); }
+  input[type="text"], input[type="number"] {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 0.86rem;
+    width: 100%;
+  }
+  .color-editor input[type="text"], .color-editor input[type="number"] {
+    background: #1e293b;
+    padding: 5px 6px;
+    font-size: 0.8rem;
+  }
+  .color-editor input[type="text"] {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); }
+  button {
+    background: var(--accent);
+    color: #0f172a;
+    border: none;
+    padding: 7px 11px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.86rem;
+  }
+  button:hover { background: var(--accent-hover); }
+  button.secondary { background: #334155; color: var(--text); }
+  button.secondary:hover { background: #475569; }
+  button.download {
+    background: var(--success);
+    color: #052e16;
+    padding: 10px;
+    font-size: 0.9rem;
+  }
+  .stats {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .stats strong { color: var(--text); }
+  .error-banner {
+    background: rgba(248, 113, 113, 0.15);
+    border: 1px solid var(--error);
+    color: #fecaca;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    display: none;
+  }
+  .main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    gap: 8px;
+  }
+  .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.84rem;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: radial-gradient(circle at center, #131c31 0%, #090d16 100%);
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar" aria-label="Station Controls">
+  <h1>MachineCraft Space Station Builder</h1>
+  <div class="subtitle">Procedural modular orbital station generator (.mccd)</div>
+
+  <div class="error-banner" id="errorBox" role="alert"></div>
+
+  <div class="field">
+    <label for="filename">Output Filename (.mccd)</label>
+    <input type="text" id="filename" value="Orbital_ModularStation.mccd" />
+  </div>
+
+  <div class="color-grid" id="colorGrid" aria-label="Module Colors">
+    <div class="color-item">
+      <span>Hull</span>
+      <button type="button" class="color-swatch" id="hullSwatch" data-slot="hull" aria-label="Edit Hull color"></button>
+    </div>
+    <div class="color-item">
+      <span>Trim</span>
+      <button type="button" class="color-swatch" id="trimSwatch" data-slot="trim" aria-label="Edit Trim color"></button>
+    </div>
+    <div class="color-item">
+      <span>Emissive</span>
+      <button type="button" class="color-swatch" id="emissiveSwatch" data-slot="emissive" aria-label="Edit Emissive color"></button>
+    </div>
+  </div>
+
+  <div class="color-editor" id="colorEditor" aria-label="Color Editor">
+    <div class="color-editor-head">
+      <span id="editorTitle">Edit Color</span>
+      <button type="button" class="color-editor-close" id="editorClose" aria-label="Close color editor">Done</button>
+    </div>
+    <div class="editor-row">
+      <input type="color" id="editorPicker" aria-label="Color picker" />
+      <input type="number" id="editorR" min="0" max="255" placeholder="R" aria-label="Red" />
+      <input type="number" id="editorG" min="0" max="255" placeholder="G" aria-label="Green" />
+      <input type="number" id="editorB" min="0" max="255" placeholder="B" aria-label="Blue" />
+    </div>
+    <div class="editor-row-hex">
+      <input type="text" id="editorHex" placeholder="#RRGGBB" aria-label="Hex color code" />
+      <select id="editorEffect" aria-label="Material effect">
+        <option value="standard">Standard</option>
+        <option value="emissive">Emissive</option>
+        <option value="glass">Glass</option>
+        <option value="water">Water</option>
+        <option value="smooth">Smooth</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="field-row">
+    <div class="field" style="flex:1;">
+      <label for="trussBays">Connector Spans (per side)</label>
+      <input type="number" id="trussBays" min="1" max="8" step="1" value="3" />
+    </div>
+    <div class="field" style="flex:1;">
+      <label for="solarPairs">Solar Panel Pairs</label>
+      <input type="number" id="solarPairs" min="1" max="8" step="0.5" value="3" />
+    </div>
+  </div>
+
+  <div class="field-row">
+    <div class="field" style="flex:1;">
+      <label for="clearance">Collision Clearance</label>
+      <input type="number" id="clearance" step="0.5" value="0.0" />
+    </div>
+    <div class="field" style="flex:1;">
+      <label for="jitter">Rotation Jitter (deg)</label>
+      <input type="number" id="jitter" step="0.5" value="0.0" />
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="seed">Seed (seed * iter generates new variant each Regenerate)</label>
+    <div class="field-row">
+      <input type="number" id="seed" step="1" value="42" />
+      <button type="button" class="secondary" id="rerollBtn">Reroll</button>
+    </div>
+  </div>
+
+  <div class="field-row">
+    <input type="checkbox" id="randomize" checked />
+    <label for="randomize" style="color:var(--text); cursor:pointer;">Bias layout Vertical vs Horizontal + 6-axis branching</label>
+  </div>
+
+  <div class="field-row">
+    <input type="checkbox" id="capUnused" checked />
+    <label for="capUnused" style="color:var(--text); cursor:pointer;">Stage 5: Seal all open ports with Solid End Caps</label>
+  </div>
+
+  <div class="field-row">
+    <input type="checkbox" id="debugLog" />
+    <label for="debugLog" style="color:var(--text); cursor:pointer;">Toggle console debug logging (Stages 1–8)</label>
+  </div>
+
+  <div class="field-row">
+    <button type="button" id="previewBtn" style="flex:1;">Regenerate</button>
+    <button type="button" class="secondary" id="resetCamBtn">Reset View</button>
+  </div>
+  <button type="button" class="download" id="downloadBtn">Download .mccd File</button>
+
+  <div class="stats" id="statsBox" role="status">Ready.</div>
+</aside>
+
+<main class="main">
+  <div class="toolbar">
+    <span>3D Preview — Left-drag: orbit • Right-drag: pan • Scroll: zoom</span>
+    <span id="primBadge">0 primitives</span>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="previewCanvas"></canvas>
+  </div>
+</main>
+
+<script>
+// ============================================================================
+// SCALED CONSTANTS & STRICT EFFECT ENCODING
+// ============================================================================
+const SWAP_SIZEI_XZ  = true;
+const ZFIGHT_STEP    = 0.1;
+const FLOOR_Y        = 10.0;
+const WALL_T         = 3;
+const PLATE_T        = 1;
+const TUBE_SIDES     = 14;
+
+const CONNECTOR_SIZE = 48;
+const CONNECTOR_R    = CONNECTOR_SIZE * 0.5;
+const WALKWAY_CROSS  = 30;
+const WALKWAY_R      = WALKWAY_CROSS * 0.5;
+const DOOR_RADIUS    = 10;
+const BRANCH_LEN     = 84;
+const SHAFT_H        = 58;
+const SHAFT_R        = 13;
+
+const DUMMY_ALPHA = 250;
+const EFFECT_ALPHA = Object.freeze({
+  standard: 255,
+  emissive: 254,
+  glass:    253,
+  smooth:   248,
+  water:    252
+});
+
+const colorState = {
+  hull:     { label: "Hull",     r: 55,  g: 60,  b: 64,  effect: "smooth" },
+  trim:     { label: "Trim",     r: 140, g: 122, b: 91,  effect: "standard" },
+  emissive: { label: "Emissive", r: 56,  g: 189, b: 248, effect: "emissive" }
+};
+let activeSlot = null;
+
+const MODULE_CAPS = Object.freeze({
+  hab: 2,
+  science: 2,
+  cupola: 1,
+  airlock: 2,
+  pma: 2
+});
+
+const AXES_6 = Object.freeze([
+  { id: "px", dir: [ 1,  0,  0], yaw:  90, pitch:   0, opp: "nx" },
+  { id: "nx", dir: [-1,  0,  0], yaw: 270, pitch:   0, opp: "px" },
+  { id: "py", dir: [ 0,  1,  0], yaw:   0, pitch: -90, opp: "ny" },
+  { id: "ny", dir: [ 0, -1,  0], yaw:   0, pitch:  90, opp: "py" },
+  { id: "pz", dir: [ 0,  0,  1], yaw:   0, pitch:   0, opp: "nz" },
+  { id: "nz", dir: [ 0,  0, -1], yaw: 180, pitch:   0, opp: "pz" }
+]);
+
+function dbg(...args) {
+  if (document.getElementById("debugLog")?.checked) {
+    console.log("[StationBuilder]", ...args);
+  }
+}
+
+function clampByte(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function normalizeEffect(effect) {
+  return Object.prototype.hasOwnProperty.call(EFFECT_ALPHA, effect) ? effect : "standard";
+}
+
+function encodeRgbEffect(r, g, b, effect = "standard") {
+  const alpha = EFFECT_ALPHA[normalizeEffect(effect)];
+  const val = (
+    ((alpha & 0xff) << 24) |
+    ((clampByte(r) & 0xff) << 16) |
+    ((clampByte(g) & 0xff) << 8) |
+    (clampByte(b) & 0xff)
+  ) >>> 0;
+  return val >= 0x80000000 ? val - 0x100000000 : val;
+}
+
+function decodeEffectAlpha(rgb255) {
+  return (rgb255 >>> 24) & 0xff;
+}
+
+function parseHexRgb(hex) {
+  const clean = String(hex || "").trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  const full = clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean;
+  const num = parseInt(full, 16);
+  return { r: (num >>> 16) & 0xff, g: (num >>> 8) & 0xff, b: num & 0xff };
+}
+
+function toHexRgb(r, g, b) {
+  return "#" + [r, g, b].map(c => clampByte(c).toString(16).padStart(2, "0")).join("");
+}
+
+function slotCode(slot) {
+  const c = colorState[slot];
+  return encodeRgbEffect(c.r, c.g, c.b, c.effect);
+}
+
+const GLASS_WHITE_RGB = encodeRgbEffect(248, 250, 252, "glass");
+const SOLAR_GOLD_RGB  = encodeRgbEffect(224, 132, 32, "standard");
+const SOLAR_BLUE_RGB  = encodeRgbEffect(36, 104, 204, "standard");
+const SOLAR_CELL_GOLD = encodeRgbEffect(245, 168, 56, "smooth");
+const SOLAR_CELL_BLUE = encodeRgbEffect(64, 142, 235, "smooth");
+const DARK_FRAME_RGB  = encodeRgbEffect(36, 40, 46, "standard");
+const MID_STRUT_RGB   = encodeRgbEffect(96, 104, 114, "standard");
+const COPPER_RGB      = encodeRgbEffect(176, 92, 42, "standard");
+
+function refreshSwatches() {
+  for (const slot of ["hull", "trim", "emissive"]) {
+    const c = colorState[slot];
+    const btn = document.getElementById(`${slot}Swatch`);
+    btn.style.background = toHexRgb(c.r, c.g, c.b);
+    btn.classList.toggle("active", activeSlot === slot);
+  }
+}
+
+function openColorEditor(slot) {
+  if (activeSlot === slot) {
+    closeColorEditor();
+    return;
+  }
+  activeSlot = slot;
+  const c = colorState[slot];
+  const hex = toHexRgb(c.r, c.g, c.b);
+  document.getElementById("editorTitle").textContent = `${c.label} Color`;
+  document.getElementById("editorPicker").value = hex;
+  document.getElementById("editorHex").value = hex;
+  document.getElementById("editorR").value = c.r;
+  document.getElementById("editorG").value = c.g;
+  document.getElementById("editorB").value = c.b;
+  document.getElementById("editorEffect").value = normalizeEffect(c.effect);
+  document.getElementById("colorEditor").classList.add("open");
+  refreshSwatches();
+}
+
+function closeColorEditor() {
+  activeSlot = null;
+  document.getElementById("colorEditor").classList.remove("open");
+  refreshSwatches();
+}
+
+function getPalette() {
+  return {
+    hull: slotCode("hull"),
+    trim: slotCode("trim"),
+    emissive: slotCode("emissive"),
+    glass: GLASS_WHITE_RGB,
+    expectedAlphas: Object.freeze({
+      hull: EFFECT_ALPHA[normalizeEffect(colorState.hull.effect)],
+      trim: EFFECT_ALPHA[normalizeEffect(colorState.trim.effect)],
+      emissive: EFFECT_ALPHA[normalizeEffect(colorState.emissive.effect)],
+      glass: EFFECT_ALPHA.glass
+    })
+  };
+}
+
+function intSize(v) { return Math.max(1, Math.min(255, Math.round(v))); }
+function deg2rad(d) { return (d * Math.PI) / 180.0; }
+function round2(v) { return Math.round(v * 100) / 100; }
+
+function seedMath(seed, regenIndex, stepIndex, salt = 1) {
+  const seedFactor = seed * Math.max(1, regenIndex);
+  const raw = Math.abs(Math.sin(seedFactor * (stepIndex + 1) * 12.9898 + salt * 78.233)) * 43758.5453;
+  return raw - Math.floor(raw);
+}
+
+function boxesOverlap3D(a, b, clearance = 0.0) {
+  const eps = 0.05;
+  const c = Math.max(0, clearance);
+  return (
+    a[0] < b[1] + c - eps && a[1] + c - eps > b[0] &&
+    a[2] < b[3] + c - eps && a[3] + c - eps > b[2] &&
+    a[4] < b[5] + c - eps && a[5] + c - eps > b[4]
+  );
+}
+
+// ============================================================================
+// STAGE 3: ROTATION & SIZE-PACKING MATH HELPER
+// ============================================================================
+const RotationMath = {
+  encodeSize(sx, sy, sz) {
+    let ix = intSize(sx), iy = intSize(sy), iz = intSize(sz);
+    if (SWAP_SIZEI_XZ) [ix, iz] = [iz, ix];
+    return ((ix << 16) | (iy << 8) | iz) >>> 0;
+  },
+
+  decodeSize(sizeI) {
+    const ix = (sizeI >>> 16) & 0xff;
+    const iy = (sizeI >>> 8) & 0xff;
+    const iz = sizeI & 0xff;
+    return SWAP_SIZEI_XZ ? [iz, iy, ix] : [ix, iy, iz];
+  },
+
+  normAngle(deg) {
+    const a = deg % 360;
+    return round2(a < 0 ? a + 360 : a);
+  },
+
+  mat3FromEuler(yawDeg, pitchDeg, rollDeg) {
+    const ry = deg2rad(yawDeg), rp = deg2rad(pitchDeg), rr = deg2rad(rollDeg);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cp = Math.cos(rp), sp = Math.sin(rp);
+    const cr = Math.cos(rr), sr = Math.sin(rr);
+    return [
+      cy * cr + sy * sp * sr,  -cy * sr + sy * sp * cr,   sy * cp,
+      cp * sr,                  cp * cr,                 -sp,
+     -sy * cr + cy * sp * sr,   sy * sr + cy * sp * cr,   cy * cp
+    ];
+  },
+
+  multiplyMat3(A, B) {
+    const out = new Array(9);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        out[r * 3 + c] =
+          A[r * 3 + 0] * B[c] +
+          A[r * 3 + 1] * B[3 + c] +
+          A[r * 3 + 2] * B[6 + c];
+      }
+    }
+    return out;
+  },
+
+  applyMat3(M, x, y, z) {
+    return [
+      M[0] * x + M[1] * y + M[2] * z,
+      M[3] * x + M[4] * y + M[5] * z,
+      M[6] * x + M[7] * y + M[8] * z
+    ];
+  },
+
+  eulerFromMat3(M) {
+    const sp = Math.max(-1, Math.min(1, -M[5]));
+    const pitchRad = Math.asin(sp);
+    const cp = Math.cos(pitchRad);
+    let yawRad, rollRad;
+    if (Math.abs(cp) > 1e-4) {
+      yawRad = Math.atan2(M[2], M[8]);
+      rollRad = Math.atan2(M[3], M[4]);
+    } else {
+      rollRad = 0;
+      yawRad = Math.atan2(-M[6], M[0]);
+    }
+    return {
+      ex: this.normAngle((pitchRad * 180) / Math.PI),
+      ey: this.normAngle((yawRad * 180) / Math.PI),
+      ez: this.normAngle((rollRad * 180) / Math.PI)
+    };
+  },
+
+  rotatePoint3D(x, y, z, yawDeg, pitchDeg, rollDeg) {
+    return this.applyMat3(this.mat3FromEuler(yawDeg, pitchDeg, rollDeg), x, y, z);
+  },
+
+  transformBox(localBox, ox, oy, oz, yaw = 0, pitch = 0, roll = 0) {
+    const [x0, x1, y0, y1, z0, z1] = localBox;
+    const M = this.mat3FromEuler(yaw, pitch, roll);
+    let minX = Infinity, maxX = -Infinity;
+    let minY = Infinity, maxY = -Infinity;
+    let minZ = Infinity, maxZ = -Infinity;
+
+    for (const cx of [x0, x1]) {
+      for (const cy of [y0, y1]) {
+        for (const cz of [z0, z1]) {
+          const [rx, ry, rz] = this.applyMat3(M, cx, cy, cz);
+          const wx = ox + rx, wy = oy + ry, wz = oz + rz;
+          if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
+          if (wy < minY) minY = wy; if (wy > maxY) maxY = wy;
+          if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
+        }
+      }
+    }
+    return [minX, maxX, minY, maxY, minZ, maxZ];
+  },
+
+  primAABB(p) {
+    const [wX, hY, dZ] = this.decodeSize(p.sizeI);
+    const hx = wX * 0.5, hy = hY * 0.5, hz = dZ * 0.5;
+    return this.transformBox([-hx, hx, -hy, hy, -hz, hz], p.px, p.py, p.pz, p.ey, p.ex, p.ez);
+  },
+
+  transformEntry(entry, ox, oy, oz, yaw = 0, pitch = 0, roll = 0, meta = {}) {
+    const parentM = this.mat3FromEuler(yaw, pitch, roll);
+    const entryM = this.mat3FromEuler(entry.ey, entry.ex, entry.ez);
+    const combinedM = this.multiplyMat3(parentM, entryM);
+    const [rx, ry, rz] = this.applyMat3(parentM, entry.lx, entry.ly, entry.lz);
+    const ang = this.eulerFromMat3(combinedM);
+    const safeRgb = (typeof entry.col === "number" && Number.isFinite(entry.col))
+      ? Math.trunc(entry.col)
+      : encodeRgbEffect(140, 122, 91, "standard");
+
+    return {
+      px: round2(ox + rx),
+      py: round2(oy + ry),
+      pz: round2(oz + rz),
+      ex: ang.ex,
+      ey: ang.ey,
+      ez: ang.ez,
+      sizeI: this.encodeSize(entry.wX, entry.hY, entry.dZ),
+      rgb255: safeRgb,
+      _meta: {
+        role: entry.role || "hull",
+        moduleId: meta.moduleId ?? -1,
+        moduleType: meta.moduleType ?? "unknown",
+        ringAxis: entry.ringAxis || null
+      }
+    };
+  }
+};
+
+// ============================================================================
+// STAGE 1: FROZEN BLUEPRINTS
+// ============================================================================
+function buildCircularDoorEntries(cx, cy, cz, radius, pitch, yaw, roll, col, role = "ring", ringAxis = "z", depth = WALL_T) {
+  const entries = [];
+  const stepDeg = 360 / TUBE_SIDES;
+  const chordW = intSize(2 * radius * Math.sin(deg2rad(stepDeg * 0.5)) + 2.2);
+  const planeM = RotationMath.mat3FromEuler(yaw, pitch, roll);
+
+  for (let i = 0; i < TUBE_SIDES; i++) {
+    const ang = i * stepDeg;
+    const rad = deg2rad(ang);
+    const [rx, ry, rz] = RotationMath.applyMat3(planeM, Math.sin(rad) * radius, Math.cos(rad) * radius, 0);
+    const segM = RotationMath.multiplyMat3(planeM, RotationMath.mat3FromEuler(0, 0, -ang));
+    const angEuler = RotationMath.eulerFromMat3(segM);
+
+    entries.push(Object.freeze({
+      lx: round2(cx + rx), ly: round2(cy + ry), lz: round2(cz + rz),
+      ex: angEuler.ex, ey: angEuler.ey, ez: angEuler.ez,
+      wX: chordW, hY: WALL_T, dZ: intSize(depth), col, role, ringAxis
+    }));
+  }
+  return entries;
+}
+
+function buildRoundGlassDiscEntries(cx, cy, cz, radius, pitch, yaw, roll, glassCol, rows = 7) {
+  const entries = [];
+  const planeM = RotationMath.mat3FromEuler(yaw, pitch, roll);
+  const discAng = RotationMath.eulerFromMat3(planeM);
+  const stepY = (radius * 2) / rows;
+  const barH = intSize(stepY + 1.4);
+
+  for (let i = 0; i <= rows; i++) {
+    const yOff = -radius + i * stepY;
+    const halfChord = Math.sqrt(Math.max(0, radius * radius - yOff * yOff));
+    const barW = intSize(halfChord * 2 + 1.4);
+    if (barW < 2) continue;
+    const [rx, ry, rz] = RotationMath.applyMat3(planeM, 0, yOff, 0);
+    entries.push(Object.freeze({
+      lx: round2(cx + rx), ly: round2(cy + ry), lz: round2(cz + rz),
+      ex: discAng.ex, ey: discAng.ey, ez: discAng.ez,
+      wX: barW, hY: barH, dZ: 2, col: glassCol, role: "glass", ringAxis: null
+    }));
+  }
+  return entries;
+}
+
+function appendZSegments(entries, baseEntry, zStart, zEnd, cutouts) {
+  const sorted = [...cutouts]
+    .map(([a, b]) => [Math.max(zStart, Math.min(a, b)), Math.min(zEnd, Math.max(a, b))])
+    .filter(([a, b]) => b > a)
+    .sort((u, v) => u[0] - v[0]);
+
+  let cursor = zStart;
+  for (const [c0, c1] of sorted) {
+    if (c0 - cursor >= 1.5) {
+      const segLen = intSize(c0 - cursor + 0.8);
+      entries.push(Object.freeze({
+        ...baseEntry,
+        lz: round2((cursor + c0) * 0.5),
+        dZ: segLen
+      }));
+    }
+    cursor = Math.max(cursor, c1);
+  }
+  if (zEnd - cursor >= 1.5) {
+    const segLen = intSize(zEnd - cursor + 0.8);
+    entries.push(Object.freeze({
+      ...baseEntry,
+      lz: round2((cursor + zEnd) * 0.5),
+      dZ: segLen
+    }));
+  }
+}
+
+function buildPlainTubeEntries(radius, length, pal, opts = {}) {
+  const { addEmissive = false, addTrimRibs = true, doorR = DOOR_RADIUS, roundWindows = [] } = opts;
+  const entries = [];
+  const rInt = intSize(radius);
+  const halfLen = length * 0.5 + 1.5;
+  const stepDeg = 360 / TUBE_SIDES;
+  const chordW = intSize(2 * rInt * Math.sin(deg2rad(stepDeg * 0.5)) + 2.2);
+  const trimW = intSize(chordW * 0.45);
+
+  for (let i = 0; i < TUBE_SIDES; i++) {
+    const ang = i * stepDeg;
+    const rad = deg2rad(ang);
+    const sinA = Math.sin(rad), cosA = Math.cos(rad);
+    const sx = sinA * rInt;
+    const sy = cosA * rInt;
+    const ez = RotationMath.normAngle(-ang);
+
+    const activeCutouts = [];
+    for (const rw of roundWindows) {
+      let normalOffset = Infinity;
+      if (rw.side === "px" && sinA > 0.25) normalOffset = Math.abs(sy - (rw.cy || 0));
+      else if (rw.side === "nx" && sinA < -0.25) normalOffset = Math.abs(sy - (rw.cy || 0));
+      else if (rw.side === "py" && cosA > 0.25) normalOffset = Math.abs(sx - (rw.cx || 0));
+      else if (rw.side === "ny" && cosA < -0.25) normalOffset = Math.abs(sx - (rw.cx || 0));
+
+      if (normalOffset < rw.radius) {
+        const halfChordZ = Math.sqrt(Math.max(0, rw.radius * rw.radius - normalOffset * normalOffset));
+        activeCutouts.push([rw.cz - halfChordZ, rw.cz + halfChordZ]);
+      }
+    }
+
+    const hullBase = {
+      lx: round2(sx), ly: round2(sy), lz: 0,
+      ex: 0, ey: 0, ez, wX: chordW, hY: WALL_T, dZ: intSize(length + 3),
+      col: pal.hull, role: "hull", ringAxis: null
+    };
+    appendZSegments(entries, hullBase, -halfLen, halfLen, activeCutouts);
+
+    if (addTrimRibs && i % 2 === 0) {
+      const trimBase = {
+        lx: round2(sinA * (rInt + 1.5)), ly: round2(cosA * (rInt + 1.5)), lz: 0,
+        ex: 0, ey: 0, ez, wX: trimW, hY: PLATE_T, dZ: intSize(Math.max(6, length - 11)),
+        col: pal.trim, role: "trim", ringAxis: null
+      };
+      appendZSegments(entries, trimBase, -(length * 0.5 - 5.5), length * 0.5 - 5.5, activeCutouts);
+    }
+    if (addEmissive && i % 4 === 1) {
+      const emBase = {
+        lx: round2(sinA * (rInt + 1.9)), ly: round2(cosA * (rInt + 1.9)), lz: 0,
+        ex: 0, ey: 0, ez, wX: intSize(Math.max(2, trimW * 0.75)), hY: 2, dZ: intSize(Math.max(8, length - 17)),
+        col: pal.emissive, role: "emissive", ringAxis: null
+      };
+      appendZSegments(entries, emBase, -(length * 0.5 - 8.5), length * 0.5 - 8.5, activeCutouts);
+    }
+  }
+
+  for (const rw of roundWindows) {
+    let wx = rw.cx || 0, wy = rw.cy || 0, wz = rw.cz;
+    let pitch = 0, yaw = 0, ringAxis = "x";
+    if (rw.side === "px") { wx = rInt; yaw = 90; ringAxis = "x"; }
+    else if (rw.side === "nx") { wx = -rInt; yaw = 270; ringAxis = "x"; }
+    else if (rw.side === "py") { wy = rInt; pitch = -90; ringAxis = "y"; }
+    else if (rw.side === "ny") { wy = -rInt; pitch = 90; ringAxis = "y"; }
+
+    entries.push(...buildCircularDoorEntries(wx, wy, wz, rw.radius, pitch, yaw, 0, pal.trim, "ring", ringAxis, WALL_T + 1));
+    entries.push(...buildRoundGlassDiscEntries(wx, wy, wz, Math.max(2, rw.radius - 0.6), pitch, yaw, 0, pal.glass, 7));
+  }
+
+  const holeR = Math.min(doorR, rInt * 0.76);
+  entries.push(...buildCircularDoorEntries(0, 0, -length * 0.5, holeR, 0, 0, 0, pal.trim, "ring", "z", WALL_T + 1));
+  entries.push(...buildCircularDoorEntries(0, 0,  length * 0.5, holeR, 0, 0, 0, pal.trim, "ring", "z", WALL_T + 1));
+  return entries;
+}
+
+function buildNode1ConnectorEntries(size, pal) {
+  const entries = [];
+  const half = size * 0.5;
+  const coreR = 19;
+  const coreLen = size - 2;
+  const z0 = -coreLen * 0.5;
+  const z1 =  coreLen * 0.5;
+  const holeR = DOOR_RADIUS + 0.5;
+  const stepDeg = 360 / TUBE_SIDES;
+  const chordW = intSize(2 * coreR * Math.sin(deg2rad(stepDeg * 0.5)) + 2.4);
+
+  for (let i = 0; i < TUBE_SIDES; i++) {
+    const ang = i * stepDeg;
+    const rad = deg2rad(ang);
+    const sinA = Math.sin(rad), cosA = Math.cos(rad);
+    const px = sinA * coreR;
+    const py = cosA * coreR;
+    const ez = RotationMath.normAngle(-ang);
+
+    const isHorizDom = Math.abs(sinA) >= Math.abs(cosA);
+    const normalOffset = isHorizDom ? Math.abs(py) : Math.abs(px);
+
+    if (normalOffset >= holeR) {
+      entries.push(Object.freeze({
+        lx: px, ly: py, lz: 0, ex: 0, ey: 0, ez,
+        wX: chordW, hY: WALL_T + 1, dZ: intSize(coreLen), col: pal.hull, role: "hull", ringAxis: null
+      }));
+    } else {
+      const halfChordZ = Math.sqrt(Math.max(0, holeR * holeR - normalOffset * normalOffset));
+      const zA1 = -halfChordZ;
+      const zB0 =  halfChordZ;
+      if (zA1 - z0 >= 1) {
+        entries.push(Object.freeze({
+          lx: px, ly: py, lz: round2(0.5 * (z0 + zA1)), ex: 0, ey: 0, ez,
+          wX: chordW, hY: WALL_T + 1, dZ: intSize(zA1 - z0 + 1), col: pal.hull, role: "hull", ringAxis: null
+        }));
+      }
+      if (z1 - zB0 >= 1) {
+        entries.push(Object.freeze({
+          lx: px, ly: py, lz: round2(0.5 * (zB0 + z1)), ex: 0, ey: 0, ez,
+          wX: chordW, hY: WALL_T + 1, dZ: intSize(z1 - zB0 + 1), col: pal.hull, role: "hull", ringAxis: null
+        }));
+      }
+    }
+  }
+
+  const flangeR = 0.5 * (coreR + holeR);
+  const flangeT = intSize(coreR - holeR + 4);
+  const flangeChord = intSize(2 * flangeR * Math.sin(deg2rad(stepDeg * 0.5)) + 3);
+  for (const zEnd of [z0 + 1.0, z1 - 1.0]) {
+    for (let i = 0; i < TUBE_SIDES; i++) {
+      const ang = i * stepDeg;
+      const rad = deg2rad(ang);
+      entries.push(Object.freeze({
+        lx: round2(Math.sin(rad) * flangeR),
+        ly: round2(Math.cos(rad) * flangeR),
+        lz: round2(zEnd),
+        ex: 0, ey: 0, ez: RotationMath.normAngle(-ang),
+        wX: flangeChord, hY: flangeT, dZ: WALL_T + 1, col: pal.hull, role: "hull", ringAxis: null
+      }));
+    }
+  }
+
+  for (const ax of AXES_6) {
+    const [dx, dy, dz] = ax.dir;
+    const ringAxis = Math.abs(dx) > 0.5 ? "x" : (Math.abs(dy) > 0.5 ? "y" : "z");
+    const sleeveMid = half - 3.5;
+    entries.push(...buildCircularDoorEntries(
+      dx * sleeveMid, dy * sleeveMid, dz * sleeveMid,
+      holeR + 0.8, ax.pitch, ax.yaw, 0, pal.hull, "hull", ringAxis, 9
+    ));
+    entries.push(...buildCircularDoorEntries(
+      dx * (half - 1.0), dy * (half - 1.0), dz * (half - 1.0),
+      holeR + 0.5, ax.pitch, ax.yaw, 0, pal.trim, "ring", ringAxis, WALL_T + 1
+    ));
+    entries.push(...buildCircularDoorEntries(
+      dx * (half - 0.1), dy * (half - 0.1), dz * (half - 0.1),
+      holeR, ax.pitch, ax.yaw, 0, pal.emissive, "emissive", ringAxis, 3
+    ));
+  }
+
+  return entries;
+}
+
+function buildEnclosedWalkwayTrussEntries(length, radius, pal) {
+  const entries = buildPlainTubeEntries(radius, length, pal, { addEmissive: true, addTrimRibs: true, doorR: DOOR_RADIUS });
+  const trussOff = radius + 2.5;
+  const bayCount = Math.max(2, Math.round(length / 26));
+  const stepZ = length / bayCount;
+
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      entries.push(Object.freeze({
+        lx: sx * (trussOff * 0.72), ly: sy * (trussOff * 0.72), lz: 0,
+        ex: 0, ey: 0, ez: 0, wX: 2, hY: 2, dZ: intSize(length),
+        col: MID_STRUT_RGB, role: "trim", ringAxis: null
+      }));
+    }
+  }
+  for (let b = 0; b <= bayCount; b++) {
+    const z = -length * 0.5 + b * stepZ;
+    entries.push(Object.freeze({ lx: 0, ly: trussOff * 0.75, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(trussOff * 1.45), hY: 2, dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: 0, ly: -trussOff * 0.75, lz: z, ex: 0, ey: 0, ez: 0, wX: intSize(trussOff * 1.45), hY: 2, dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: trussOff * 0.75, ly: 0, lz: z, ex: 0, ey: 0, ez: 0, wX: 2, hY: intSize(trussOff * 1.45), dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: -trussOff * 0.75, ly: 0, lz: z, ex: 0, ey: 0, ez: 0, wX: 2, hY: intSize(trussOff * 1.45), dZ: 2, col: pal.trim, role: "trim", ringAxis: null }));
+  }
+  return entries;
+}
+
+function buildCupolaEntries(pal) {
+  const entries = [];
+  const baseR = 13;
+  entries.push(...buildPlainTubeEntries(baseR, 12, pal, { addEmissive: false, addTrimRibs: true, doorR: 8 }));
+  const winR = 9.5;
+  const tiltDeg = 28;
+  for (let i = 0; i < 6; i++) {
+    const ang = i * 60;
+    const rad = deg2rad(ang);
+    const rotZ = RotationMath.mat3FromEuler(0, 0, -ang);
+    const tiltX = RotationMath.mat3FromEuler(0, tiltDeg, 0);
+    const winM = RotationMath.multiplyMat3(rotZ, tiltX);
+    const winAng = RotationMath.eulerFromMat3(winM);
+    entries.push(Object.freeze({
+      lx: round2(Math.sin(rad) * winR),
+      ly: round2(Math.cos(rad) * winR),
+      lz: 7.5,
+      ex: winAng.ex, ey: winAng.ey, ez: winAng.ez,
+      wX: 8, hY: 2, dZ: 8, col: pal.glass, role: "glass", ringAxis: null
+    }));
+    const mullionAng = ang + 30;
+    const mRad = deg2rad(mullionAng);
+    const mRotZ = RotationMath.mat3FromEuler(0, 0, -mullionAng);
+    const mM = RotationMath.multiplyMat3(mRotZ, tiltX);
+    const mAng = RotationMath.eulerFromMat3(mM);
+    entries.push(Object.freeze({
+      lx: round2(Math.sin(mRad) * (winR + 0.6)),
+      ly: round2(Math.cos(mRad) * (winR + 0.6)),
+      lz: 7.5,
+      ex: mAng.ex, ey: mAng.ey, ez: mAng.ez,
+      wX: 2, hY: 3, dZ: 9, col: pal.trim, role: "trim", ringAxis: null
+    }));
+  }
+  entries.push(...buildCircularDoorEntries(0, 0, 11.2, 7.2, 0, 0, 0, pal.trim, "ring", "z", 2));
+  entries.push(...buildRoundGlassDiscEntries(0, 0, 11.2, 6.8, 0, 0, 0, pal.glass, 5));
+  return entries;
+}
+
+function buildAirlockEntries(pal) {
+  const len = 46, r = 11;
+  const entries = buildPlainTubeEntries(r, len, pal, { addEmissive: true, addTrimRibs: true, doorR: 7 });
+  for (const s of [-1, 1]) {
+    entries.push(Object.freeze({ lx: s * (r + 3.5), ly: 3, lz: -4, ex: 0, ey: 0, ez: 0, wX: 6, hY: 6, dZ: 16, col: pal.trim, role: "trim", ringAxis: null }));
+    entries.push(Object.freeze({ lx: s * (r + 3.5), ly: -3, lz: 4, ex: 0, ey: 0, ez: 0, wX: 6, hY: 6, dZ: 16, col: MID_STRUT_RGB, role: "trim", ringAxis: null }));
+  }
+  return entries;
+}
+
+function buildPMAEntries(pal) {
+  const entries = buildPlainTubeEntries(12, 34, pal, { addEmissive: false, addTrimRibs: false, doorR: 7 });
+  entries.push(...buildCircularDoorEntries(0, 0, 17, 10, 0, 0, 0, DARK_FRAME_RGB, "ring", "z", 4));
+  entries.push(Object.freeze({ lx: 0, ly: 0, lz: 17.5, ex: 0, ey: 0, ez: 0, wX: 18, hY: 18, dZ: 3, col: DARK_FRAME_RGB, role: "hull", ringAxis: null }));
+  return entries;
+}
+
+let pal_ref_hull = 0, pal_ref_trim = 0;
+
+function buildSolidEndCapBp(capR) {
+  const capEntries = [];
+  const coreW = intSize(capR * 1.56);
+  capEntries.push(Object.freeze({
+    lx: 0, ly: 0, lz: 0.5, ex: 0, ey: 0, ez: 0,
+    wX: coreW, hY: coreW, dZ: WALL_T + 1, col: pal_ref_hull, role: "end_cap", ringAxis: null
+  }));
+  const rows = 15;
+  const stepY = (capR * 2) / rows;
+  const barH = intSize(stepY + 3.0);
+  for (let i = 0; i <= rows; i++) {
+    const yOff = -capR + i * stepY;
+    const halfChord = Math.sqrt(Math.max(0, capR * capR - yOff * yOff));
+    const barW = intSize(halfChord * 2 + 3.0);
+    if (barW >= 2) {
+      capEntries.push(Object.freeze({
+        lx: 0, ly: round2(yOff), lz: 0.5, ex: 0, ey: 0, ez: 0,
+        wX: barW, hY: barH, dZ: WALL_T + 1, col: pal_ref_hull, role: "end_cap", ringAxis: null
+      }));
+    }
+  }
+  capEntries.push(...buildCircularDoorEntries(0, 0, 1.5, capR, 0, 0, 0, pal_ref_trim, "end_cap_ring", "z", WALL_T + 1));
+  return Object.freeze({
+    name: `solid_end_cap_${Math.round(capR)}`, length: WALL_T, crossSize: capR * 2, radius: capR,
+    localBox: Object.freeze([-capR, capR, -capR, capR, -1.5, 3.0]),
+    entries: Object.freeze(capEntries)
+  });
+}
+
+function freezeBlueprint(name, length, crossSize, entries) {
+  const r = intSize(crossSize * 0.5);
+  return Object.freeze({
+    name, length, crossSize, radius: r,
+    localBox: Object.freeze([-r, r, -r, r, -length * 0.5, length * 0.5]),
+    entries: Object.freeze(entries)
+  });
+}
+
+function buildStage1Blueprints(walkwayLen, pal) {
+  pal_ref_hull = pal.hull;
+  pal_ref_trim = pal.trim;
+
+  const connectorBp = freezeBlueprint("node1_connector", CONNECTOR_SIZE, CONNECTOR_SIZE, buildNode1ConnectorEntries(CONNECTOR_SIZE, pal));
+  const walkwayBp   = freezeBlueprint("walkway_truss", walkwayLen, WALKWAY_CROSS, buildEnclosedWalkwayTrussEntries(walkwayLen, WALKWAY_R, pal));
+
+  const habWinR = 7.5;
+  const habWindows = [
+    { side: "px", cy: 0, cz: -BRANCH_LEN * 0.23, radius: habWinR },
+    { side: "px", cy: 0, cz:  BRANCH_LEN * 0.23, radius: habWinR },
+    { side: "nx", cy: 0, cz: -BRANCH_LEN * 0.23, radius: habWinR },
+    { side: "nx", cy: 0, cz:  BRANCH_LEN * 0.23, radius: habWinR },
+    { side: "py", cx: 0, cz: 0,                  radius: habWinR }
+  ];
+  const habEntries = buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
+    addEmissive: false, addTrimRibs: true, doorR: DOOR_RADIUS,
+    roundWindows: habWindows
+  });
+  const habBp = freezeBlueprint("hab", BRANCH_LEN, WALKWAY_CROSS, habEntries);
+
+  const sciWinR = 8.0;
+  const sciWindows = [
+    { side: "px", cy: 0, cz: 0,                  radius: sciWinR },
+    { side: "nx", cy: 0, cz: 0,                  radius: sciWinR },
+    { side: "py", cx: 0, cz: -BRANCH_LEN * 0.22, radius: 7.0 },
+    { side: "py", cx: 0, cz:  BRANCH_LEN * 0.22, radius: 7.0 }
+  ];
+  const sciEntries = buildPlainTubeEntries(WALKWAY_R, BRANCH_LEN, pal, {
+    addEmissive: true, addTrimRibs: true, doorR: DOOR_RADIUS,
+    roundWindows: sciWindows
+  });
+  const scienceBp = freezeBlueprint("science", BRANCH_LEN, WALKWAY_CROSS, sciEntries);
+
+  const shaftBp   = freezeBlueprint("shaft", SHAFT_H, SHAFT_R * 2, buildPlainTubeEntries(SHAFT_R, SHAFT_H, pal, { addEmissive: true, addTrimRibs: true, doorR: 9 }));
+  const cupolaBp  = freezeBlueprint("cupola", 24, 26, buildCupolaEntries(pal));
+  const airlockBp = freezeBlueprint("airlock", 46, 30, buildAirlockEntries(pal));
+  const pmaBp     = freezeBlueprint("pma", 34, 24, buildPMAEntries(pal));
+
+  function buildSolarPanelBlueprint(spanX, chordZ, supportLen, mode, gold) {
+    const entries = [];
+    const panelCol = gold ? SOLAR_GOLD_RGB : SOLAR_BLUE_RGB;
+    const cellCol  = gold ? SOLAR_CELL_GOLD : SOLAR_CELL_BLUE;
+    const spanInt = intSize(spanX), chordInt = intSize(chordZ), supInt = intSize(supportLen);
+    const halfSpan = spanInt * 0.5, zSpread = intSize(chordInt * 0.82), yokeLen = intSize(zSpread * 2 + 10);
+    const armStartX = 8, armCenterX = armStartX + halfSpan;
+    const isDown = mode === "vert_down";
+    const hullY = isDown ? -(WALKWAY_R + WALL_T * 0.5) : (WALKWAY_R + WALL_T * 0.5);
+    const dirY = isDown ? -1 : 1;
+    const pivotY = hullY + dirY * supInt;
+
+    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * 2.0, lz: 0, ex: 0, ey: 0, ez: 0, wX: 18, hY: 4, dZ: 18, col: MID_STRUT_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * 5.0, lz: 0, ex: 0, ey: 0, ez: 0, wX: 11, hY: 3, dZ: 11, col: COPPER_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: hullY + dirY * (supInt * 0.5), lz: 0, ex: 0, ey: 0, ez: 0, wX: 5, hY: supInt, dZ: 5, col: DARK_FRAME_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: pivotY, lz: 0, ex: 0, ey: 0, ez: 0, wX: 12, hY: 7, dZ: 12, col: MID_STRUT_RGB, role: "solar" }));
+    entries.push(Object.freeze({ lx: 0, ly: pivotY, lz: 0, ex: 0, ey: 0, ez: 0, wX: 5, hY: 4, dZ: yokeLen, col: DARK_FRAME_RGB, role: "solar" }));
+
+    for (const zOff of [-zSpread, zSpread]) {
+      entries.push(Object.freeze({ lx: 3.0, ly: pivotY, lz: zOff, ex: 0, ey: 0, ez: 0, wX: 8, hY: 6, dZ: 6, col: DARK_FRAME_RGB, role: "solar" }));
+      if (mode === "blade") {
+        const bladeH = 46, bladeSpan = intSize(spanInt * 0.78), bladeCenterX = armStartX + bladeSpan * 0.5;
+        entries.push(Object.freeze({ lx: bladeCenterX, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: bladeSpan, hY: bladeH, dZ: 2, col: panelCol, role: "solar" }));
+        entries.push(Object.freeze({ lx: bladeCenterX, ly: pivotY + dirY * (bladeH + 1), lz: zOff, ex: 0, ey: 0, ez: 0, wX: bladeSpan, hY: 2, dZ: 4, col: DARK_FRAME_RGB, role: "solar" }));
+        entries.push(Object.freeze({ lx: bladeCenterX, ly: pivotY + dirY * 0.5, lz: zOff, ex: 0, ey: 0, ez: 0, wX: bladeSpan, hY: 2, dZ: 4, col: DARK_FRAME_RGB, role: "solar" }));
+        for (const ribFrac of [0.2, 0.45, 0.7, 0.92]) {
+          entries.push(Object.freeze({ lx: armStartX + bladeSpan * ribFrac, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: 2, hY: intSize(bladeH + 1), dZ: 4, col: DARK_FRAME_RGB, role: "solar" }));
+        }
+        for (const cellFrac of [0.32, 0.58, 0.82]) {
+          entries.push(Object.freeze({ lx: armStartX + bladeSpan * cellFrac, ly: pivotY + dirY * (bladeH * 0.5), lz: zOff, ex: 0, ey: 0, ez: 0, wX: 5, hY: intSize(bladeH * 0.75), dZ: 4, col: cellCol, role: "solar" }));
+        }
+      } else {
+        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY, lz: zOff, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: chordInt, col: panelCol, role: "solar" }));
+        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.3, lz: zOff - chordInt * 0.48, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: 2, col: DARK_FRAME_RGB, role: "solar" }));
+        entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.3, lz: zOff + chordInt * 0.48, ex: 0, ey: 0, ez: 0, wX: spanInt, hY: 2, dZ: 2, col: DARK_FRAME_RGB, role: "solar" }));
+        for (const ribFrac of [0.18, 0.42, 0.66, 0.9]) {
+          entries.push(Object.freeze({ lx: armStartX + spanInt * ribFrac, ly: pivotY + dirY * 1.1, lz: zOff, ex: 0, ey: 0, ez: 0, wX: 2, hY: 2, dZ: intSize(chordInt + 2), col: DARK_FRAME_RGB, role: "solar" }));
+        }
+        for (const zBand of [-0.24, 0.24]) {
+          entries.push(Object.freeze({ lx: armCenterX, ly: pivotY + dirY * 1.4, lz: zOff + chordInt * zBand, ex: 0, ey: 0, ez: 0, wX: intSize(spanInt * 0.86), hY: 1, dZ: intSize(chordInt * 0.24), col: cellCol, role: "solar" }));
+        }
+      }
+    }
+
+    const maxZ = zSpread + chordInt * 0.5 + 4, bladeExt = mode === "blade" ? 48 : 8;
+    return Object.freeze({
+      name: `solar_panel_${mode}_${gold ? "orange" : "blue"}`,
+      localBox: Object.freeze([-8, armStartX + spanInt + 6, Math.min(hullY, pivotY - (isDown ? bladeExt : 8)), Math.max(hullY, pivotY + (isDown ? 8 : bladeExt)), -maxZ, maxZ]),
+      entries: Object.freeze(entries)
+    });
+  }
+
+  return Object.freeze({
+    connector6: connectorBp,
+    walkway: walkwayBp,
+    hab: habBp,
+    science: scienceBp,
+    shaft: shaftBp,
+    cupola: cupolaBp,
+    airlock: airlockBp,
+    pma: pmaBp,
+    end_cap_connector: buildSolidEndCapBp(DOOR_RADIUS + 2.0),
+    end_cap_module: buildSolidEndCapBp(WALKWAY_R + 0.5),
+    solar: Object.freeze({
+      horiz_orange: buildSolarPanelBlueprint(92, 24, 34, "horiz", true),
+      horiz_blue:   buildSolarPanelBlueprint(92, 24, 34, "horiz", false),
+      blade_orange: buildSolarPanelBlueprint(92, 24, 34, "blade", true),
+      blade_blue:   buildSolarPanelBlueprint(92, 24, 34, "blade", false),
+      down_orange:  buildSolarPanelBlueprint(92, 24, 34, "vert_down", true),
+      down_blue:    buildSolarPanelBlueprint(92, 24, 34, "vert_down", false)
+    })
+  });
+}
+
+// ============================================================================
+// STAGE 2: TRUE 6-AXIS NODE 1 PLANNER WITH PER-MODULE CAPS
+// ============================================================================
+function planStationLayoutStage2(blueprints, params) {
+  const { trussBays, seed, regenIndex, randomize, jitter, clearance } = params;
+  const sNum = Math.trunc(seed) || 1;
+  const rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
+  const baseY = FLOOR_Y + CONNECTOR_R;
+
+  const placedPlan = [];
+  const simBoxes = [];
+  const connectors = [];
+  const openPorts = [];
+  const solarAnchors = [];
+  const modCounts = { hab: 0, science: 0, cupola: 0, airlock: 0, pma: 0 };
+
+  let nextId = 1, skipped = 0, shaftBranches = 0;
+  let posX = 0, negX = 0, posY = 0, negY = 0, posZ = 0, negZ = 0;
+
+  const verticalBias = randomize ? (seedMath(sNum, rIdx, 3, 7) < 0.45) : false;
+
+  function canUseModule(type) {
+    if (!(type in MODULE_CAPS)) return true;
+    return (modCounts[type] || 0) < MODULE_CAPS[type];
+  }
+
+  function tryCommit(bp, wx, wy, wz, yaw, pitch, roll, tag) {
+    const box = RotationMath.transformBox(bp.localBox, wx, wy, wz, yaw, pitch, roll);
+    if (simBoxes.some(existing => boxesOverlap3D(box, existing, clearance))) {
+      skipped++;
+      return null;
+    }
+    const node = { id: nextId++, blueprint: bp, wx: round2(wx), wy: round2(wy), wz: round2(wz), yaw, pitch, roll, tag, box };
+    placedPlan.push(node);
+    simBoxes.push(box);
+    return node;
+  }
+
+  function addConnector(wx, wy, wz, tag) {
+    const node = tryCommit(blueprints.connector6, wx, wy, wz, 0, 0, 0, tag);
+    if (!node) return null;
+    const rec = { id: node.id, wx: node.wx, wy: node.wy, wz: node.wz, used: new Set() };
+    connectors.push(rec);
+    return rec;
+  }
+
+  function attachFromConnector(conn, axisId, bp, tag, yawOverride = null) {
+    const ax = AXES_6.find(a => a.id === axisId);
+    if (!ax || conn.used.has(axisId)) return null;
+    const [dx, dy, dz] = ax.dir;
+    const dist = CONNECTOR_R + bp.length * 0.5;
+    const node = tryCommit(bp, conn.wx + dx * dist, conn.wy + dy * dist, conn.wz + dz * dist, yawOverride ?? ax.yaw, ax.pitch, 0, tag);
+    if (!node) return null;
+    conn.used.add(axisId);
+    if (tag in modCounts) modCounts[tag]++;
+    if (axisId === "px") posX++; else if (axisId === "nx") negX++;
+    else if (axisId === "py") posY++; else if (axisId === "ny") negY++;
+    else if (axisId === "pz") posZ++; else if (axisId === "nz") negZ++;
+    return {
+      node,
+      endX: conn.wx + dx * (CONNECTOR_R + bp.length),
+      endY: conn.wy + dy * (CONNECTOR_R + bp.length),
+      endZ: conn.wz + dz * (CONNECTOR_R + bp.length),
+      ax
+    };
+  }
+
+  const root = addConnector(0, baseY, 0, "node1_root");
+  if (!root) throw new Error("Failed to place root Node 1 connector.");
+  solarAnchors.push({ wx: 0, wy: baseY, wz: 0 });
+
+  const intBays = Math.max(1, Math.round(trussBays));
+  const spineArms = verticalBias
+    ? [["pz", "nz", intBays], ["nz", "pz", intBays], ["py", "ny", Math.max(1, intBays - 1)], ["ny", "py", 1], ["px", "nx", 1], ["nx", "px", 1]]
+    : [["pz", "nz", intBays], ["nz", "pz", intBays], ["px", "nx", Math.max(1, intBays - 1)], ["nx", "px", Math.max(1, intBays - 1)], ["py", "ny", 1], ["ny", "py", 1]];
+
+  const allHubs = [];
+  const axisHubs = { px: [], nx: [], py: [], ny: [], pz: [], nz: [] };
+  let step = 10;
+
+  for (const [axisId, oppId, armLen] of spineArms) {
+    let curConn = root;
+    const isVert = axisId === "py" || axisId === "ny";
+    for (let i = 0; i < armLen; i++) {
+      step++;
+      const yawJitter = (!isVert && jitter) ? (seedMath(sNum, rIdx, step, 11) * 2 - 1) * jitter : 0;
+      const linkBp = isVert ? blueprints.shaft : blueprints.walkway;
+      const linkRes = attachFromConnector(curConn, axisId, linkBp, isVert ? "vertical_shaft" : "walkway_truss", isVert ? 0 : (AXES_6.find(a => a.id === axisId).yaw + yawJitter));
+      if (!linkRes) break;
+      if (!isVert) solarAnchors.push({ wx: linkRes.node.wx, wy: linkRes.node.wy, wz: linkRes.node.wz });
+      else shaftBranches++;
+
+      const [dx, dy, dz] = linkRes.ax.dir;
+      const nextConn = addConnector(linkRes.endX + dx * CONNECTOR_R, linkRes.endY + dy * CONNECTOR_R, linkRes.endZ + dz * CONNECTOR_R, "node1_spine");
+      if (!nextConn) {
+        openPorts.push({ wx: linkRes.endX, wy: linkRes.endY, wz: linkRes.endZ, yaw: linkRes.ax.yaw, pitch: linkRes.ax.pitch, isConnector: false });
+        break;
+      }
+      nextConn.used.add(oppId);
+      allHubs.push(nextConn);
+      axisHubs[axisId].push(nextConn);
+      curConn = nextConn;
+    }
+  }
+
+  const specialtyQueue = [
+    { key: "cupola",  bp: blueprints.cupola,  hubOrder: [...axisHubs.ny, ...axisHubs.py, ...axisHubs.pz, ...axisHubs.nz, ...allHubs], prefAxes: ["ny", "py"], capEnd: false },
+    { key: "science", bp: blueprints.science, hubOrder: [...axisHubs.pz, ...axisHubs.px, ...axisHubs.py, ...allHubs], prefAxes: ["px", "nx", "pz", "nz", "py", "ny"], capEnd: true },
+    { key: "hab",     bp: blueprints.hab,     hubOrder: [...axisHubs.nz, ...axisHubs.nx, ...axisHubs.ny, ...allHubs], prefAxes: ["nx", "px", "nz", "pz", "ny", "py"], capEnd: true },
+    { key: "airlock", bp: blueprints.airlock, hubOrder: [...axisHubs.py, ...axisHubs.ny, ...axisHubs.pz, ...axisHubs.nz, ...allHubs], prefAxes: ["py", "ny", "px", "nx", "pz", "nz"], capEnd: true },
+    { key: "pma",     bp: blueprints.pma,     hubOrder: [...axisHubs.pz, ...axisHubs.nz, ...axisHubs.py, ...axisHubs.ny, ...allHubs], prefAxes: ["pz", "nz", "py", "ny", "px", "nx"], capEnd: false }
+  ];
+
+  for (const spec of specialtyQueue) {
+    const seen = new Set();
+    for (const hub of spec.hubOrder) {
+      if (!canUseModule(spec.key)) break;
+      if (seen.has(hub.id)) continue;
+      seen.add(hub.id);
+      for (const axId of spec.prefAxes) {
+        if (hub.used.has(axId) || !canUseModule(spec.key)) continue;
+        const res = attachFromConnector(hub, axId, spec.bp, spec.key);
+        if (res) {
+          if (spec.capEnd) {
+            openPorts.push({ wx: res.endX, wy: res.endY, wz: res.endZ, yaw: res.ax.yaw, pitch: res.ax.pitch, isConnector: false });
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  let unusedConnAxes = 0;
+  for (const conn of connectors) {
+    for (const ax of AXES_6) {
+      if (conn.used.has(ax.id)) continue;
+      const [dx, dy, dz] = ax.dir;
+      openPorts.push({
+        wx: round2(conn.wx + dx * CONNECTOR_R),
+        wy: round2(conn.wy + dy * CONNECTOR_R),
+        wz: round2(conn.wz + dz * CONNECTOR_R),
+        yaw: ax.yaw, pitch: ax.pitch, isConnector: true
+      });
+      unusedConnAxes++;
+    }
+  }
+
+  dbg(`Stage 2 complete — hubs: ${connectors.length}, caps used:`, modCounts, `unused axes capped: ${unusedConnAxes}`);
+  return {
+    placedPlan, simBoxes, openPorts, solarAnchors,
+    stats: { verticalBias, skipped, shaftBranches, modCounts, connectorCount: connectors.length, unusedConnAxes, posX, negX, posY, negY, posZ, negZ }
+  };
+}
+
+function executeRotationPassStage4(placedPlan) {
+  const prims = [];
+  for (const node of placedPlan) {
+    for (const entry of node.blueprint.entries) {
+      prims.push(RotationMath.transformEntry(entry, node.wx, node.wy, node.wz, node.yaw, node.pitch, node.roll, { moduleId: node.id, moduleType: node.blueprint.name }));
+    }
+  }
+  return prims;
+}
+
+function verifyCircleNeighborsStage6(prims) {
+  let checkedRings = 0, realignedRings = 0;
+  for (const p of prims) {
+    if (!p._meta || p._meta.role !== "ring") continue;
+    checkedRings++;
+    const nex = RotationMath.normAngle(p.ex), ney = RotationMath.normAngle(p.ey), nez = RotationMath.normAngle(p.ez);
+    if (nex !== p.ex || ney !== p.ey || nez !== p.ez) { p.ex = nex; p.ey = ney; p.ez = nez; realignedRings++; }
+  }
+  return { checkedRings, realignedRings };
+}
+
+function runEndCapPassStage5(prims, blueprints, openPorts, simBoxes, capUnused) {
+  let capsCount = 0;
+  const capBoxes = [];
+  if (!capUnused) return { capsCount, capBoxes };
+  for (const p of openPorts) {
+    const capBp = p.isConnector ? blueprints.end_cap_connector : blueprints.end_cap_module;
+    const cBox = RotationMath.transformBox(capBp.localBox, p.wx, p.wy, p.wz, p.yaw, p.pitch || 0, 0);
+    if (capBoxes.some(b => boxesOverlap3D(cBox, b, -0.5))) continue;
+    for (const entry of capBp.entries) {
+      prims.push(RotationMath.transformEntry(entry, p.wx, p.wy, p.wz, p.yaw, p.pitch || 0, 0, { moduleType: "end_cap" }));
+    }
+    capBoxes.push(cBox); simBoxes.push(cBox); capsCount++;
+  }
+  return { capsCount, capBoxes };
+}
+
+function runSolarPanelPassStage7(prims, blueprints, solarAnchors, simBoxes, params) {
+  const { solarPairs, seed, regenIndex, randomize, jitter, clearance } = params;
+  const sNum = Math.trunc(seed) || 1, rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
+  const target = Math.max(2, Math.round(solarPairs * 2));
+  const yawAxes = [0, 90, 180, 270], modes = ["horiz", "blade", "vert_down"];
+  let solarPlaced = 0, solarSkipped = 0;
+  for (let w = 0; w < target && solarAnchors.length > 0; w++) {
+    const anchor = solarAnchors[Math.floor(seedMath(sNum, rIdx, 200 + w, 141) * solarAnchors.length)];
+    const gold = w % 2 === 0;
+    const mode = randomize ? modes[Math.floor(seedMath(sNum, rIdx, 200 + w, 163) * modes.length)] : modes[w % modes.length];
+    const solarBp = blueprints.solar[`${mode === "vert_down" ? "down" : mode}_${gold ? "orange" : "blue"}`];
+    const startYawIdx = Math.floor(seedMath(sNum, rIdx, 200 + w, 171) * 4);
+    let placed = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const yaw = yawAxes[(startYawIdx + attempt) % 4] + (jitter ? (seedMath(sNum, rIdx, 200 + w, 179) * 2 - 1) * jitter : 0);
+      const wingBox = RotationMath.transformBox(solarBp.localBox, anchor.wx, anchor.wy, anchor.wz, yaw, 0, 0);
+      if (!simBoxes.some(b => boxesOverlap3D(wingBox, b, clearance))) {
+        for (const entry of solarBp.entries) {
+          prims.push(RotationMath.transformEntry(entry, anchor.wx, anchor.wy, anchor.wz, yaw, 0, 0, { moduleType: "solar" }));
+        }
+        simBoxes.push(wingBox); solarPlaced++; placed = true; break;
+      }
+    }
+    if (!placed) solarSkipped++;
+  }
+  return { solarPlaced, solarSkipped };
+}
+
+function resolveZFightingStage8(prims) {
+  let fixedCount = 0;
+  const cellSize = 40;
+  const grid = new Map();
+  const baseLen = prims.length;
+  const boxes = prims.map(p => RotationMath.primAABB(p));
+  const patches = [];
+
+  function getCellKeys(box) {
+    const keys = [];
+    for (let x = Math.floor(box[0] / cellSize); x <= Math.floor(box[1] / cellSize); x++) {
+      for (let y = Math.floor(box[2] / cellSize); y <= Math.floor(box[3] / cellSize); y++) {
+        for (let z = Math.floor(box[4] / cellSize); z <= Math.floor(box[5] / cellSize); z++) {
+          keys.push(`${x},${y},${z}`);
+        }
+      }
+    }
+    return keys;
+  }
+
+  for (let i = 0; i < baseLen; i++) {
+    for (const k of getCellKeys(boxes[i])) {
+      let bucket = grid.get(k);
+      if (!bucket) { bucket = []; grid.set(k, bucket); }
+      bucket.push(i);
+    }
+  }
+
+  function isPointInsideSolid(px, py, pz, skipA, skipB) {
+    const k = `${Math.floor(px / cellSize)},${Math.floor(py / cellSize)},${Math.floor(pz / cellSize)}`;
+    const bucket = grid.get(k);
+    if (!bucket) return false;
+    const eps = 0.05;
+    for (let bi = 0; bi < bucket.length; bi++) {
+      const idx = bucket[bi];
+      if (idx === skipA || idx === skipB) continue;
+      const b = boxes[idx];
+      if (px > b[0] + eps && px < b[1] - eps &&
+          py > b[2] + eps && py < b[3] - eps &&
+          pz > b[4] + eps && pz < b[5] - eps) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isOpenToAir(cx, cy, cz, axisIdx, halfThick, skipA, skipB) {
+    const probeDist = halfThick + 0.6;
+    const pos = [cx, cy, cz];
+    const neg = [cx, cy, cz];
+    pos[axisIdx] += probeDist;
+    neg[axisIdx] -= probeDist;
+    return !isPointInsideSolid(pos[0], pos[1], pos[2], skipA, skipB) ||
+           !isPointInsideSolid(neg[0], neg[1], neg[2], skipA, skipB);
+  }
+
+  for (let i = 0; i < baseLen; i++) {
+    const a = boxes[i];
+    const checkSet = new Set();
+    for (const k of getCellKeys(a)) {
+      const bucket = grid.get(k);
+      if (!bucket) continue;
+      for (let bi = 0; bi < bucket.length; bi++) {
+        const j = bucket[bi];
+        if (j >= i || checkSet.has(j)) continue;
+        checkSet.add(j);
+        const b = boxes[j];
+        for (const [axis, axIdx] of [["x", 0], ["y", 1], ["z", 2]]) {
+          if (Math.abs(0.5 * (a[axIdx * 2] + a[axIdx * 2 + 1]) - 0.5 * (b[axIdx * 2] + b[axIdx * 2 + 1])) > 0.15) continue;
+          const xMin = Math.max(a[0], b[0]), xMax = Math.min(a[1], b[1]);
+          const yMin = Math.max(a[2], b[2]), yMax = Math.min(a[3], b[3]);
+          const zMin = Math.max(a[4], b[4]), zMax = Math.min(a[5], b[5]);
+          const ox = xMax - xMin, oy = yMax - yMin, oz = zMax - zMin;
+          if (ox < 0.8 || oy < 0.8 || oz < 0.8) continue;
+
+          const cx = 0.5 * (xMin + xMax);
+          const cy = 0.5 * (yMin + yMax);
+          const cz = 0.5 * (zMin + zMax);
+          const halfThick = 0.5 * (axIdx === 0 ? ox : (axIdx === 1 ? oy : oz));
+
+          if (!isOpenToAir(cx, cy, cz, axIdx, halfThick, i, j)) continue;
+
+          let px = cx, py = cy, pz = cz;
+          if (axis === "x") px = round2(px + ZFIGHT_STEP);
+          else if (axis === "y") py = round2(py + ZFIGHT_STEP);
+          else pz = round2(pz + ZFIGHT_STEP);
+
+          patches.push({
+            px: round2(px),
+            py: round2(py),
+            pz: round2(pz),
+            ex: 0,
+            ey: 0,
+            ez: 0,
+            sizeI: RotationMath.encodeSize(Math.max(1, ox), Math.max(1, oy), Math.max(1, oz)),
+            rgb255: prims[i].rgb255,
+            _meta: { role: "zfight_patch", moduleId: prims[i]._meta?.moduleId ?? -1, moduleType: "zfight_patch", ringAxis: null }
+          });
+          fixedCount++;
+          break;
+        }
+      }
+    }
+  }
+
+  for (const patch of patches) prims.push(patch);
+  dbg(`Stage 8 complete — added ${fixedCount} air-exposed Z-fighting patches`);
+  return fixedCount;
+}
+
+function auditEffectAlphas(cleanPrims, pal) {
+  const allowed = new Set([
+    pal.expectedAlphas.hull,
+    pal.expectedAlphas.trim,
+    pal.expectedAlphas.emissive,
+    pal.expectedAlphas.glass,
+    EFFECT_ALPHA.standard
+  ]);
+  const counts = {};
+  let mismatches = 0;
+  for (let i = 0; i < cleanPrims.length; i++) {
+    const a = decodeEffectAlpha(cleanPrims[i].rgb255);
+    counts[a] = (counts[a] || 0) + 1;
+    if (!allowed.has(a)) mismatches++;
+  }
+  return { counts, mismatches };
+}
+
+function generateStationData(params) {
+  const { trussBays, solarPairs, clearance, jitter, seed, regenIndex, capUnused } = params;
+  if (!Number.isFinite(trussBays) || trussBays < 1 || trussBays > 16) throw new Error("Connector spans must be between 1 and 16.");
+  if (!Number.isFinite(solarPairs) || solarPairs < 0.5 || solarPairs > 12) throw new Error("Solar panel pairs must be between 0.5 and 12.");
+  if (!Number.isFinite(clearance) || !Number.isFinite(jitter) || !Number.isFinite(seed)) throw new Error("Numeric parameters must be valid numbers.");
+
+  const pal = getPalette();
+  const sNum = Math.trunc(seed) || 1, rIdx = Math.max(1, Math.trunc(regenIndex) || 1);
+  const walkwayLen = Math.max(76, Math.min(112, Math.round(92 + (seedMath(sNum, rIdx, 1, 2) - 0.5) * 24)));
+
+  const blueprints = buildStage1Blueprints(walkwayLen, pal);
+  const layout = planStationLayoutStage2(blueprints, params);
+  const prims = executeRotationPassStage4(layout.placedPlan);
+  const structCount = prims.length;
+  const capRes = runEndCapPassStage5(prims, blueprints, layout.openPorts, layout.simBoxes, capUnused);
+  const capCount = prims.length - structCount;
+  const ringCheck = verifyCircleNeighborsStage6(prims);
+  const solarRes = runSolarPanelPassStage7(prims, blueprints, layout.solarAnchors, layout.simBoxes, params);
+  const solarCount = prims.length - structCount - capCount;
+  const zFightFixed = resolveZFightingStage8(prims);
+  const patchCount = prims.length - structCount - capCount - solarCount;
+
+  const cleanPrims = prims.map(({ _meta, ...rest }) => rest);
+  const verifiedCounts = [structCount, capCount, solarCount + patchCount];
+  if (verifiedCounts[0] + verifiedCounts[1] + verifiedCounts[2] !== cleanPrims.length) {
+    throw new Error("Export count mismatch between primCounts and primData.length.");
+  }
+
+  const alphaAudit = auditEffectAlphas(cleanPrims, pal);
+  if (alphaAudit.mismatches > 0) {
+    throw new Error(`Exported ${alphaAudit.mismatches} primitives with unexpected effect alpha bytes.`);
+  }
+
+  return {
+    mccd: { version: "0.248c", localPath: null, downloadURL: null, textureURL: null, stageURL: "", primCounts: verifiedCounts, primData: cleanPrims, scale: 0 },
+    meta: { total: cleanPrims.length, primCounts: verifiedCounts, ...layout.stats, capsCount: capRes.capsCount, solarPlaced: solarRes.solarPlaced, skipped: layout.stats.skipped + solarRes.solarSkipped, checkedRings: ringCheck.checkedRings, realignedRings: ringCheck.realignedRings, zFightFixed }
+  };
+}
+
+const canvas = document.getElementById("previewCanvas");
+const ctx = canvas.getContext("2d");
+let currentResult = null, cachedBoxes = [], regenCounter = 1;
+let camYaw = 0.65, camPitch = 0.45, camZoom = 0.58, panX = 0, panY = 0;
+let dragMode = null, lastX = 0, lastY = 0, regenerateTimer = null, renderQueued = false;
+
+const BOX_FACES = [
+  { idx: [0, 3, 2, 1], shade: 0.72 }, { idx: [4, 5, 6, 7], shade: 0.85 },
+  { idx: [0, 4, 7, 3], shade: 0.68 }, { idx: [1, 2, 6, 5], shade: 0.90 },
+  { idx: [3, 7, 6, 2], shade: 1.08 }, { idx: [0, 1, 5, 4], shade: 0.55 }
+];
+
+function unpackColor(rgb255) {
+  const u = rgb255 >>> 0;
+  const alpha = (u >>> 24) & 0xff;
+  return { r: (u >>> 16) & 0xff, g: (u >>> 8) & 0xff, b: u & 0xff, alpha };
+}
+
+function buildRenderCache(prims) {
+  cachedBoxes = prims.map(p => {
+    const [wX, hY, dZ] = RotationMath.decodeSize(p.sizeI);
+    const hx = wX * 0.5, hy = hY * 0.5, hz = dZ * 0.5;
+    const M = RotationMath.mat3FromEuler(p.ey, p.ex, p.ez);
+    const corners = [[-hx,-hy,-hz],[hx,-hy,-hz],[hx,hy,-hz],[-hx,hy,-hz],[-hx,-hy,hz],[hx,-hy,hz],[hx,hy,hz],[-hx,hy,hz]].map(([lx,ly,lz]) => {
+      const [rx,ry,rz] = RotationMath.applyMat3(M, lx, ly, lz);
+      return [p.px + rx, p.py + ry, p.pz + rz];
+    });
+    const col = unpackColor(p.rgb255);
+    const alpha = col.alpha === EFFECT_ALPHA.glass ? 0.55 : (col.alpha === EFFECT_ALPHA.water ? 0.72 : 1.0);
+    return { corners, faceColors: BOX_FACES.map(f => `rgba(${Math.min(255,Math.round(col.r*f.shade))},${Math.min(255,Math.round(col.g*f.shade))},${Math.min(255,Math.round(col.b*f.shade))},${alpha})`) };
+  });
+}
+
+function formatByteSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function showError(msg) {
+  const box = document.getElementById("errorBox");
+  box.style.display = msg ? "block" : "none";
+  box.textContent = msg || "";
+}
+
+function requestRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderPreview(); });
+}
+
+function renderPreview() {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  if (!cachedBoxes.length) return;
+
+  const cx = rect.width * 0.5 + panX, cy = rect.height * 0.54 + panY;
+  const cosY = Math.cos(camYaw), sinY = Math.sin(camYaw), cosP = Math.cos(camPitch), sinP = Math.sin(camPitch);
+  const fov = 760 * camZoom, camDist = 960, facesToDraw = [];
+
+  for (let bi = 0; bi < cachedBoxes.length; bi++) {
+    const box = cachedBoxes[bi], pts = new Array(8);
+    for (let i = 0; i < 8; i++) {
+      const [wx, wy, wz] = box.corners[i];
+      const vx = wx * cosY + wz * sinY, vzRaw = -wx * sinY + wz * cosY;
+      const vy = wy * cosP - vzRaw * sinP, vz = wy * sinP + vzRaw * cosP + camDist;
+      const scale = fov / Math.max(40, vz);
+      pts[i] = [cx + vx * scale, cy - vy * scale, vz];
+    }
+    for (let fi = 0; fi < 6; fi++) {
+      const idx = BOX_FACES[fi].idx;
+      const p0 = pts[idx[0]], p1 = pts[idx[1]], p2 = pts[idx[2]], p3 = pts[idx[3]];
+      if ((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]) <= 0) continue;
+      facesToDraw.push({ p0, p1, p2, p3, depth: (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25, fill: box.faceColors[fi] });
+    }
+  }
+  facesToDraw.sort((a, b) => b.depth - a.depth);
+  ctx.lineWidth = 0.6; ctx.strokeStyle = "rgba(9,13,22,0.45)";
+  for (let i = 0; i < facesToDraw.length; i++) {
+    const f = facesToDraw[i];
+    ctx.beginPath(); ctx.moveTo(f.p0[0], f.p0[1]); ctx.lineTo(f.p1[0], f.p1[1]); ctx.lineTo(f.p2[0], f.p2[1]); ctx.lineTo(f.p3[0], f.p3[1]); ctx.closePath();
+    ctx.fillStyle = f.fill; ctx.fill(); ctx.stroke();
+  }
+}
+
+function regenerate(mode = "regen") {
+  showError("");
+  try {
+    const seedInput = document.getElementById("seed");
+    if (mode === "reroll") { seedInput.value = Math.floor(Math.random() * 999999) + 1; regenCounter = 1; }
+    else if (mode === "regen") { regenCounter += 1; }
+
+    const params = {
+      trussBays: Number(document.getElementById("trussBays").value),
+      solarPairs: Number(document.getElementById("solarPairs").value),
+      clearance: Number(document.getElementById("clearance").value),
+      jitter: Number(document.getElementById("jitter").value),
+      seed: Number(seedInput.value),
+      regenIndex: regenCounter,
+      randomize: Boolean(document.getElementById("randomize").checked),
+      capUnused: Boolean(document.getElementById("capUnused").checked)
+    };
+
+    currentResult = generateStationData(params);
+    buildRenderCache(currentResult.mccd.primData);
+    const m = currentResult.meta, mc = m.modCounts;
+    const sizeLabel = formatByteSize(m.total * 84 + 160);
+    document.getElementById("primBadge").textContent = `${m.total} primitives (~${sizeLabel})`;
+    document.getElementById("statsBox").innerHTML =
+      `<strong>Seed:</strong> ${Math.trunc(params.seed)} (iter #${params.regenIndex}) &nbsp;|&nbsp; <strong>Bias:</strong> ${m.verticalBias ? "Vertical" : "Horizontal"}<br>` +
+      `<strong>Node 1 Hubs:</strong> ${m.connectorCount} &nbsp;|&nbsp; <strong>Solid Caps:</strong> ${m.capsCount}<br>` +
+      `<strong>6-Axis:</strong> +X:${m.posX} -X:${m.negX} +Y:${m.posY} -Y:${m.negY} +Z:${m.posZ} -Z:${m.negZ}<br>` +
+      `<strong>Capped Modules:</strong> Hab:${mc.hab}/${MODULE_CAPS.hab} Sci:${mc.science}/${MODULE_CAPS.science} Cup:${mc.cupola}/${MODULE_CAPS.cupola} Air:${mc.airlock}/${MODULE_CAPS.airlock} PMA:${mc.pma}/${MODULE_CAPS.pma}<br>` +
+      `<strong>Solar:</strong> ${m.solarPlaced} &nbsp;|&nbsp; <strong>Z-Fix:</strong> ${m.zFightFixed} &nbsp;|&nbsp; <strong>Skip:</strong> ${m.skipped}`;
+    requestRender();
+  } catch (err) {
+    currentResult = null; cachedBoxes = [];
+    showError(err && err.message ? err.message : "Failed to generate station data.");
+    document.getElementById("statsBox").textContent = "Generation failed.";
+    document.getElementById("primBadge").textContent = "0 primitives";
+  }
+}
+
+function scheduleSmoothRegenerate() {
+  if (regenerateTimer !== null) clearTimeout(regenerateTimer);
+  regenerateTimer = setTimeout(() => { regenerateTimer = null; regenerate("same"); }, 90);
+}
+
+for (const slot of ["hull", "trim", "emissive"]) {
+  document.getElementById(`${slot}Swatch`).addEventListener("click", () => openColorEditor(slot));
+}
+document.getElementById("editorClose").addEventListener("click", closeColorEditor);
+
+document.getElementById("editorPicker").addEventListener("input", e => {
+  if (!activeSlot) return;
+  const rgb = parseHexRgb(e.target.value);
+  if (!rgb) return;
+  colorState[activeSlot].r = rgb.r;
+  colorState[activeSlot].g = rgb.g;
+  colorState[activeSlot].b = rgb.b;
+  document.getElementById("editorR").value = rgb.r;
+  document.getElementById("editorG").value = rgb.g;
+  document.getElementById("editorB").value = rgb.b;
+  document.getElementById("editorHex").value = toHexRgb(rgb.r, rgb.g, rgb.b);
+  refreshSwatches();
+  scheduleSmoothRegenerate();
+});
+
+document.getElementById("editorHex").addEventListener("input", e => {
+  if (!activeSlot) return;
+  const rgb = parseHexRgb(e.target.value);
+  if (!rgb) return;
+  colorState[activeSlot].r = rgb.r;
+  colorState[activeSlot].g = rgb.g;
+  colorState[activeSlot].b = rgb.b;
+  const hex = toHexRgb(rgb.r, rgb.g, rgb.b);
+  document.getElementById("editorR").value = rgb.r;
+  document.getElementById("editorG").value = rgb.g;
+  document.getElementById("editorB").value = rgb.b;
+  document.getElementById("editorPicker").value = hex;
+  refreshSwatches();
+  scheduleSmoothRegenerate();
+});
+
+for (const [elId, ch] of [["editorR", "r"], ["editorG", "g"], ["editorB", "b"]]) {
+  document.getElementById(elId).addEventListener("input", e => {
+    if (!activeSlot) return;
+    colorState[activeSlot][ch] = clampByte(e.target.value);
+    const c = colorState[activeSlot];
+    const hex = toHexRgb(c.r, c.g, c.b);
+    document.getElementById("editorPicker").value = hex;
+    document.getElementById("editorHex").value = hex;
+    refreshSwatches();
+    scheduleSmoothRegenerate();
+  });
+}
+
+document.getElementById("editorEffect").addEventListener("change", e => {
+  if (!activeSlot) return;
+  colorState[activeSlot].effect = normalizeEffect(e.target.value);
+  scheduleSmoothRegenerate();
+});
+
+document.addEventListener("mousedown", e => {
+  if (!activeSlot) return;
+  const editor = document.getElementById("colorEditor");
+  const grid = document.getElementById("colorGrid");
+  if (!editor.contains(e.target) && !grid.contains(e.target)) {
+    closeColorEditor();
+  }
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && activeSlot) closeColorEditor();
+});
+
+for (const id of ["trussBays", "solarPairs", "clearance", "jitter"]) {
+  document.getElementById(id).addEventListener("input", scheduleSmoothRegenerate);
+}
+for (const id of ["randomize", "capUnused", "debugLog"]) {
+  document.getElementById(id).addEventListener("change", scheduleSmoothRegenerate);
+}
+document.getElementById("rerollBtn").addEventListener("click", () => regenerate("reroll"));
+document.getElementById("previewBtn").addEventListener("click", () => regenerate("regen"));
+document.getElementById("resetCamBtn").addEventListener("click", () => { camYaw = 0.65; camPitch = 0.45; camZoom = 0.58; panX = 0; panY = 0; requestRender(); });
+document.getElementById("downloadBtn").addEventListener("click", () => {
+  try {
+    regenerate("same");
+    if (!currentResult || !currentResult.mccd) throw new Error("No generated station data available to export.");
+    let rawName = (document.getElementById("filename").value || "").trim();
+    if (!rawName) {
+      const seedVal = Math.trunc(Number(document.getElementById("seed").value) || 42);
+      rawName = `Orbital_ModularStation.${seedVal.toString(16)}.mccd`;
+    } else if (!rawName.toLowerCase().endsWith(".mccd")) {
+      rawName += ".mccd";
+    }
+    const payload = JSON.stringify({ ...currentResult.mccd, scale: 0 });
+    const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = rawName; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) {
+    showError(err && err.message ? err.message : "Failed to export .mccd file.");
+  }
+});
+
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("mousedown", e => { dragMode = e.button === 2 ? "pan" : "orbit"; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener("mouseup", () => { dragMode = null; });
+window.addEventListener("mousemove", e => {
+  if (!dragMode) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  if (dragMode === "pan") { panX = Math.max(-600, Math.min(600, panX + dx)); panY = Math.max(-500, Math.min(500, panY + dy)); }
+  else {
+    camYaw += dx * 0.01;
+    let nextPitch = camPitch + dy * 0.01;
+    if (nextPitch >= 1.44) nextPitch = 1.45; else if (nextPitch <= -1.44) nextPitch = -1.45; else if (Math.abs(nextPitch) < 0.02) nextPitch = 0;
+    camPitch = nextPitch;
+  }
+  lastX = e.clientX; lastY = e.clientY; requestRender();
+});
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  let nextZoom = Math.max(0.2, Math.min(4.0, camZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+  if (Math.abs(nextZoom - 1.0) < 0.03) nextZoom = 1.0;
+  camZoom = nextZoom; requestRender();
+}, { passive: false });
+window.addEventListener("resize", requestRender);
+
+refreshSwatches();
+regenerate("same");
+</script>
+</body>
+</html>
